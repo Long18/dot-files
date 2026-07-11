@@ -57,8 +57,9 @@ vnoremap pp "_dP
 " * for main clipboard
 " + for vim clipboard?
 " *****************************************
-noremap yy "*y
-noremap pp "*p
+nnoremap yy "*yy
+xnoremap yy "*y
+nnoremap pp "*p
 noremap <Leader>Y "+y
 noremap <Leader>P "+p
 set clipboard+=ideaput
