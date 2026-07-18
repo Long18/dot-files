@@ -1,0 +1,187 @@
+# What goes where. Target keys: macos, linux, windows, unix (macOS and Linux), all.
+
+[[link]]
+name = "Zsh"
+source = "shell/zshrc"
+target = { unix = "~/.zshrc" }
+
+[[link]]
+name = "PowerShell"
+source = "shell/profile.ps1"
+target = { windows = "~/Documents/PowerShell/Microsoft.PowerShell_profile.ps1" }
+
+[[link]]
+name = "Clink"
+source = "shell/oh-my-posh.lua"
+target = { windows = "~/AppData/Local/clink/oh-my-posh.lua" }
+
+[[link]]
+name = "IdeaVim"
+source = "vim/vimrc"
+target = { all = "~/.ideavimrc" }
+
+[[link]]
+name = "Neovim"
+source = "neovim"
+files = ["init.vim", "ginit.vim", "coc-settings.json", "settings"]
+target = { unix = "~/.config/nvim", windows = "~/AppData/Local/nvim" }
+
+[[link]]
+name = "Winfetch"
+source = "winfetch/config.ps1"
+target = { windows = "~/.config/winfetch/config.ps1" }
+
+# One set of rules for every coding agent
+[[link]]
+name = "Claude Code rules"
+source = "agents/AGENTS.md"
+target = { all = "~/.claude/CLAUDE.md" }
+
+[[link]]
+name = "Codex rules"
+source = "agents/AGENTS.md"
+target = { all = "~/.codex/AGENTS.md" }
+
+[[link]]
+name = "Cursor rules"
+source = "agents/AGENTS.md"
+target = { all = "~/.cursor/rules/global.mdc" }
+
+[[link]]
+name = "Unity C# rules"
+source = "agents/claude/rules/unity-csharp.md"
+target = { all = "~/.claude/rules/unity-csharp.md" }
+
+# Merged, not linked: Claude Code writes machine-only settings to the same file
+[[merge]]
+name = "Claude Code settings"
+source = "agents/claude/settings.json"
+target = { all = "~/.claude/settings.json" }
+
+[[package]]
+name = "git"
+about = "Version control"
+brew = "git"
+scoop = "main/git"
+apt = "git"
+pacman = "git"
+
+[[package]]
+name = "neovim"
+about = "Editor"
+bin = "nvim"
+brew = "neovim"
+scoop = "main/neovim"
+apt = "neovim"
+pacman = "neovim"
+
+[[package]]
+name = "fzf"
+about = "Fuzzy finder for files and history"
+brew = "fzf"
+scoop = "main/fzf"
+apt = "fzf"
+pacman = "fzf"
+
+[[package]]
+name = "zoxide"
+about = "Jump to folders you use often with z"
+brew = "zoxide"
+scoop = "main/zoxide"
+apt = "zoxide"
+pacman = "zoxide"
+
+[[package]]
+name = "eza"
+about = "File listings with Git status"
+brew = "eza"
+scoop = "main/eza"
+apt = "eza"
+pacman = "eza"
+
+[[package]]
+name = "ripgrep"
+about = "Fast text search"
+bin = "rg"
+brew = "ripgrep"
+scoop = "main/ripgrep"
+apt = "ripgrep"
+pacman = "ripgrep"
+
+[[package]]
+name = "bat"
+about = "File preview with syntax colours"
+brew = "bat"
+scoop = "main/bat"
+apt = "bat"
+pacman = "bat"
+
+[[package]]
+name = "zsh"
+about = "Shell"
+apt = "zsh"
+pacman = "zsh"
+
+[[package]]
+name = "zsh-autosuggestions"
+about = "Suggests commands from your history"
+brew = "zsh-autosuggestions"
+apt = "zsh-autosuggestions"
+pacman = "zsh-autosuggestions"
+
+[[package]]
+name = "zsh-syntax-highlighting"
+about = "Colours commands as you type"
+brew = "zsh-syntax-highlighting"
+apt = "zsh-syntax-highlighting"
+pacman = "zsh-syntax-highlighting"
+
+[[package]]
+name = "clink"
+about = "Better cmd"
+scoop = "main/clink"
+
+[[package]]
+name = "oh-my-posh"
+about = "Prompt theme for PowerShell and cmd"
+scoop = "main/oh-my-posh"
+
+[[package]]
+name = "fork"
+about = "Git client"
+scoop = "extras/fork"
+
+[[package]]
+name = "powertoys"
+about = "Windows utilities"
+scoop = "extras/powertoys"
+
+[[package]]
+name = "flow-launcher"
+about = "App launcher"
+scoop = "extras/flow-launcher"
+
+[[package]]
+name = "sharex"
+about = "Screenshots"
+scoop = "extras/sharex"
+
+[[package]]
+name = "brave"
+about = "Browser"
+scoop = "extras/brave"
+
+[[package]]
+name = "googlechrome"
+about = "Browser"
+scoop = "extras/googlechrome"
+
+[[package]]
+name = "windowsdesktop-runtime"
+about = ".NET desktop runtime"
+scoop = "extras/windowsdesktop-runtime"
+
+[[package]]
+name = "vcredist-aio"
+about = "Visual C++ runtimes"
+scoop = "extras/vcredist-aio"
