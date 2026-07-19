@@ -1,6 +1,7 @@
 //! Everything the Dotfiles app and the `dot` command do, without a window or a terminal.
 
 pub mod manifest;
+pub mod merge;
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
