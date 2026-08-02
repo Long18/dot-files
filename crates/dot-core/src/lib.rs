@@ -3,6 +3,7 @@
 pub mod links;
 pub mod manifest;
 pub mod merge;
+pub mod packages;
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
