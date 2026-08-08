@@ -1,0 +1,49 @@
+# Shared zsh config, linked from the dotfiles repo.
+# Machine-only lines go in ~/.config/dotfiles/local.zsh. Keys go in secrets.env next to it.
+
+typeset -U path PATH
+
+if [[ -x /opt/homebrew/bin/brew ]]; then
+  export HOMEBREW_PREFIX=/opt/homebrew
+elif [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
+  export HOMEBREW_PREFIX=/home/linuxbrew/.linuxbrew
+fi
+[[ -n $HOMEBREW_PREFIX ]] && path=($HOMEBREW_PREFIX/bin $HOMEBREW_PREFIX/sbin $path)
+path=(~/.local/bin $path)
+
+export EDITOR=nvim
+export VISUAL=nvim
+
+# Oh My Zsh, when it is installed
+export ZSH=~/.oh-my-zsh
+if [[ -r $ZSH/oh-my-zsh.sh ]]; then
+  ZSH_THEME=robbyrussell
+  plugins=(git)
+  source $ZSH/oh-my-zsh.sh
+else
+  autoload -Uz compinit && compinit
+fi
+
+(( $+commands[fzf] )) && source <(fzf --zsh 2>/dev/null)
+(( $+commands[zoxide] )) && eval "$(zoxide init zsh)"
+
+# `ls` stays the system one, because coding agents call it with flags eza reads differently.
+if (( $+commands[eza] )); then
+  alias ll='eza -l --git --group-directories-first'
+  alias la='eza -la --git --group-directories-first'
+  alias lt='eza --tree --level=2'
+fi
+
+[[ -r ~/.config/dotfiles/secrets.env ]] && source ~/.config/dotfiles/secrets.env
+[[ -r ~/.config/dotfiles/local.zsh ]] && source ~/.config/dotfiles/local.zsh
+
+# Last, because syntax highlighting wraps everything defined before it
+for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
+  for folder in $HOMEBREW_PREFIX/share /usr/share /usr/share/zsh/plugins; do
+    if [[ -r $folder/$plugin/$plugin.zsh ]]; then
+      source $folder/$plugin/$plugin.zsh
+      break
+    fi
+  done
+done
+unset plugin folder
