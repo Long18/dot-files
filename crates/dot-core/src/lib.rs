@@ -1,5 +1,6 @@
 //! Everything the Dotfiles app and the `dot` command do, without a window or a terminal.
 
+pub mod hooks;
 pub mod links;
 pub mod manifest;
 pub mod merge;
