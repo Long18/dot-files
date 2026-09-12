@@ -1,0 +1,65 @@
+{
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "permissions": {
+    "defaultMode": "bypassPermissions",
+    "deny": [
+      "Bash(git reset --hard*)",
+      "Bash(git -C * reset --hard*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git -C * push --force*)",
+      "Bash(git -C * push -f*)",
+      "Bash(git -C * push * --force*)",
+      "Bash(git -C * push * -f*)",
+      "Bash(git clean -f*)",
+      "Bash(git clean -df*)",
+      "Bash(git clean -xf*)",
+      "Bash(git clean -xdf*)",
+      "Bash(git clean * -f*)",
+      "Bash(git -C * clean -f*)",
+      "Bash(git -C * clean -df*)",
+      "Bash(git -C * clean -xf*)",
+      "Bash(git -C * clean -xdf*)",
+      "Bash(git branch -D*)",
+      "Bash(git -C * branch -D*)",
+      "PowerShell(git reset --hard*)",
+      "PowerShell(git push --force*)",
+      "PowerShell(git push -f*)",
+      "PowerShell(git push * --force*)",
+      "PowerShell(git push * -f*)",
+      "PowerShell(git clean -f*)",
+      "PowerShell(git branch -D*)"
+    ]
+  },
+  "skipDangerousModePermissionPrompt": true,
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.local/bin/dot\" hook unity || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "EnterWorktree",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.local/bin/dot\" hook seed || true",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
