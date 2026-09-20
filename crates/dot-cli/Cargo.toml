@@ -1,0 +1,18 @@
+[package]
+name = "dot-cli"
+description = "The dot command: link, check and install these dotfiles."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "dot"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+dot-core = { workspace = true }
