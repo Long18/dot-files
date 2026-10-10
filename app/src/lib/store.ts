@@ -1,0 +1,117 @@
+import { create } from "zustand";
+import { getApi } from "./api";
+import type { Change, LinkRow, Overview, Packages } from "./types";
+
+interface State {
+  overview: Overview | null;
+  packages: Packages | null;
+  /** The changes waiting for a yes or no. */
+  preview: Change[] | null;
+  /** Packages being installed right now. */
+  installing: string[];
+  /** The last thing that worked, shown for a moment. */
+  note: string | null;
+  /** What is running, in words. */
+  busy: string | null;
+  error: string | null;
+  /** The last thing the package manager printed. */
+  output: string | null;
+
+  load(): Promise<void>;
+  chooseRepo(): Promise<void>;
+  openPreview(ids: string[]): Promise<void>;
+  closePreview(): void;
+  applyPreview(): Promise<void>;
+  loadPackages(): Promise<void>;
+  install(names: string[]): Promise<void>;
+  /** Shows a linked file in the file manager, or the repo. */
+  reveal(id?: string): Promise<void>;
+  openDeveloperSettings(): Promise<void>;
+  copy(text: string): Promise<void>;
+  say(note: string): void;
+  dismissError(): void;
+}
+
+export const needsWork = (link: LinkRow) => link.status !== null && link.status !== "ok";
+
+let fading: ReturnType<typeof setTimeout> | undefined;
+
+export const useStore = create<State>()((set, get) => {
+  /** One action at a time. A failure is shown, never swallowed. */
+  async function run(label: string, action: () => Promise<Partial<State>>) {
+    if (get().busy) return;
+    set({ busy: label, error: null });
+    try {
+      set(await action());
+    } catch (e) {
+      set({ error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      set({ busy: null, installing: [] });
+    }
+  }
+  /** Small things that need no waiting. */
+  async function ask(action: () => Promise<void>) {
+    try {
+      await action();
+    } catch (e) {
+      set({ error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  const overview = async () => (await getApi()).overview();
+
+  return {
+    overview: null,
+    packages: null,
+    preview: null,
+    installing: [],
+    note: null,
+    busy: null,
+    error: null,
+    output: null,
+
+    load: () => run("Checking links", async () => ({ overview: await overview() })),
+    chooseRepo: () =>
+      run("Opening the repo", async () => {
+        const chosen = await (await getApi()).chooseRepo();
+        return chosen ? { overview: await overview(), packages: null } : {};
+      }),
+    openPreview: (ids) =>
+      run("Preparing the preview", async () => ({ preview: await (await getApi()).preview(ids) })),
+    closePreview: () => set({ preview: null }),
+    applyPreview: () =>
+      run("Applying", async () => {
+        const ids = (get().preview ?? []).filter((c) => !c.problem).map((c) => c.id);
+        const failed = (await (await getApi()).apply(ids)).filter((c) => c.problem);
+        const done = ids.length - failed.length;
+        if (done) get().say(`Applied ${done}`);
+        return {
+          preview: null,
+          overview: await overview(),
+          error: failed.length ? failed.map((c) => `${c.target}: ${c.problem}`).join("\n") : null,
+        };
+      }),
+    loadPackages: () =>
+      run("Checking packages", async () => ({ packages: await (await getApi()).packages() })),
+    install: (names) =>
+      run(`Installing ${names.length === 1 ? names[0] : `${names.length} packages`}`, async () => {
+        set({ installing: names });
+        const api = await getApi();
+        const output = await api.installPackages(names);
+        get().say(`Installed ${names.length === 1 ? names[0] : names.length}`);
+        return { output, packages: await api.packages() };
+      }),
+    reveal: (id) => ask(async () => (await getApi()).reveal(id)),
+    openDeveloperSettings: () => ask(async () => (await getApi()).openDeveloperSettings()),
+    copy: (text) =>
+      ask(async () => {
+        await navigator.clipboard.writeText(text);
+        get().say("Copied");
+      }),
+    say(note) {
+      clearTimeout(fading);
+      set({ note });
+      fading = setTimeout(() => set({ note: null }), 2200);
+    },
+    dismissError: () => set({ error: null }),
+  };
+});

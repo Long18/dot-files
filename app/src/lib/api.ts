@@ -1,0 +1,83 @@
+// The only bridge to Rust. In a plain browser (development, tests) an in-memory demo answers instead.
+
+import type { Mode } from "./settings";
+import type { Change, Overview, Packages } from "./types";
+
+export interface Api {
+  overview(): Promise<Overview>;
+  /** Opens the folder picker. `false` when it was closed without a choice. */
+  chooseRepo(): Promise<boolean>;
+  preview(ids: string[]): Promise<Change[]>;
+  apply(ids: string[]): Promise<Change[]>;
+  /** Shows a linked file in the file manager, or the repo when there is no id. */
+  reveal(id?: string): Promise<void>;
+  /** Opens the Windows page where links are allowed. */
+  openDeveloperSettings(): Promise<void>;
+  packages(): Promise<Packages>;
+  /** Returns what the package manager printed. */
+  installPackages(names: string[]): Promise<string>;
+  /** Colours the window's own buttons, and blurs what is behind the window. */
+  setWindowLook(mode: Mode, blur: boolean): Promise<void>;
+  /** The running version. */
+  version(): Promise<string>;
+  /** The newer release, or `null` when this is the newest. */
+  checkUpdate(): Promise<{ version: string; notes: string } | null>;
+  /** Restarts the app at the end. `progress` goes from 0 to 1, or is `null` when the size is unknown. */
+  installUpdate(onProgress: (progress: number | null) => void): Promise<void>;
+}
+
+async function connect(): Promise<Api> {
+  if (!("__TAURI_INTERNALS__" in globalThis)) return (await import("./demo")).demoApi(import.meta.env.MODE === "test" ? 0 : 1600);
+  const { invoke } = await import("@tauri-apps/api/core");
+  return {
+    overview: () => invoke("overview"),
+    async chooseRepo() {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const path = await open({ directory: true, title: "Choose your dotfiles repo" });
+      if (!path) return false;
+      await invoke("set_repo", { path });
+      return true;
+    },
+    preview: (ids) => invoke("preview", { ids }),
+    apply: (ids) => invoke("apply", { ids }),
+    reveal: (id) => invoke("reveal", { file: id ?? null }),
+    openDeveloperSettings: () => invoke("open_developer_settings"),
+    packages: () => invoke("packages"),
+    installPackages: (names) => invoke("install_packages", { names }),
+    async setWindowLook(mode, blur) {
+      const { Effect, EffectState, getCurrentWindow } = await import("@tauri-apps/api/window");
+      const window = getCurrentWindow();
+      await window.setTheme(mode === "system" ? null : mode);
+      // Each system takes the effect it knows. Linux has none and stays a plain window.
+      if (blur) await window.setEffects({ effects: [Effect.UnderWindowBackground, Effect.Acrylic], state: EffectState.Active });
+      else await window.clearEffects();
+    },
+    version: async () => (await import("@tauri-apps/api/app")).getVersion(),
+    async checkUpdate() {
+      const { check } = await import("@tauri-apps/plugin-updater");
+      const update = await check();
+      return update && { version: update.version, notes: update.body ?? "" };
+    },
+    async installUpdate(onProgress) {
+      const { check } = await import("@tauri-apps/plugin-updater");
+      const { relaunch } = await import("@tauri-apps/plugin-process");
+      const update = await check();
+      if (!update) return;
+      let size: number | undefined;
+      let done = 0;
+      await update.downloadAndInstall((event) => {
+        if (event.event === "Started") size = event.data.contentLength;
+        if (event.event === "Progress") done += event.data.chunkLength;
+        onProgress(size ? Math.min(done / size, 1) : null);
+      });
+      await relaunch();
+    },
+  };
+}
+
+let connection: Promise<Api> | null = null;
+
+export function getApi(): Promise<Api> {
+  connection ??= connect();
+  return connection;
+}

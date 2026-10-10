@@ -1,0 +1,37 @@
+// What the app calls things, in one place.
+
+import type { Change, LinkRow, Need, Status, System } from "./types";
+
+export const COMPUTER: Record<System["os"], string> = { macos: "This Mac", windows: "This PC", linux: "This computer" };
+
+const STATUS: Record<Status, string> = {
+  ok: "Applied",
+  missing: "Not set",
+  drift: "Points elsewhere",
+  conflict: "Your own file",
+};
+
+export function statusText(link: LinkRow): string {
+  if (link.status === null) return "Can't read";
+  return link.merged && link.status === "drift" ? "Missing settings" : STATUS[link.status];
+}
+
+export function changeText(change: Change): string {
+  if (change.problem) return change.problem;
+  if (change.merged && change.status !== "ok") return "Adds the repo's settings to your file. Yours stay.";
+  if (change.status === "missing") return "Adds a link. Nothing is there yet.";
+  if (change.status === "drift") return "Points this link at the repo.";
+  if (change.status === "conflict") return "Moves your file aside and links the repo's.";
+  return change.merged ? "Your file has every setting from the repo." : "This link goes to the repo.";
+}
+
+const CHIPS: Record<string, string> = { aarch64: "ARM", x86_64: "x64" };
+
+export function systemText({ os, arch, wsl, shell }: System): string {
+  const chip = os === "macos" ? (arch === "aarch64" ? "Apple silicon" : "Intel") : (CHIPS[arch] ?? arch);
+  return [chip, wsl && "WSL", shell].filter(Boolean).join(" · ");
+}
+
+export function needText(need: Need): string {
+  return need.kind === "manager" ? `Needs ${need.name}. Paste the command in a terminal.` : "Turn on Developer Mode to allow links.";
+}
