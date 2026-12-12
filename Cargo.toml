@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/dot-core", "crates/dot-cli"]
+members = ["crates/dot-core", "crates/dot-cli", "app/src-tauri"]
+# The app needs its UI built first, so a plain `cargo build` leaves it out.
+default-members = ["crates/dot-core", "crates/dot-cli"]
 
 [workspace.package]
 version = "0.1.0"

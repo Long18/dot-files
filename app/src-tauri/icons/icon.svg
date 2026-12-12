@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The dot of .zshrc, looking out of the home folder -->
+  <defs>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="190"/></clipPath>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5a1c10"/><stop offset="1" stop-color="#34100a"/></linearGradient>
+    <linearGradient id="folder" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#b93a1a"/><stop offset="1" stop-color="#8f2912"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff9f62"/><stop offset="1" stop-color="#ec4f27"/></linearGradient>
+    <radialGradient id="dot" cx=".42" cy=".2" r=".9"><stop stop-color="#fffdf8"/><stop offset=".55" stop-color="#ffeedd"/><stop offset="1" stop-color="#f3b184"/></radialGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#34100a" stop-opacity="0"/><stop offset="1" stop-color="#34100a" stop-opacity=".38"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".5"/><stop offset=".35" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity=".3"/></linearGradient>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sky)"/>
+    <path d="M100 330q0-56 56-56h196q34 0 54 26l40 52h422q56 0 56 56v520H100Z" fill="url(#folder)"/>
+    <circle cx="512" cy="520" r="316" fill="url(#dot)"/>
+    <rect x="100" y="560" width="824" height="110" fill="url(#shade)"/>
+    <ellipse cx="420" cy="450" rx="58" ry="80" fill="#2a1410"/>
+    <circle cx="440" cy="416" r="22" fill="#fff"/>
+    <ellipse cx="604" cy="450" rx="58" ry="80" fill="#2a1410"/>
+    <circle cx="624" cy="416" r="22" fill="#fff"/>
+    <path d="M100 640q412-64 824 0v284H100Z" fill="url(#front)"/>
+    <path d="M100 644q412-64 824 0" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="8"/>
+    <path d="M392 786c40-58 82-58 120-18s80 40 120-18" fill="none" stroke="#fff" stroke-width="46" stroke-linecap="round"/>
+  </g>
+  <rect x="104" y="104" width="816" height="816" rx="186" fill="none" stroke="url(#rim)" stroke-width="8"/>
+</svg>

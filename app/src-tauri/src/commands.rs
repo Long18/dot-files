@@ -1,0 +1,290 @@
+//! What the UI can ask for. Thin wrappers over `dot_core`; the shapes match `app/src/lib/types.ts`.
+
+use dot_core::links::{self, Status};
+use dot_core::manifest::{Item, Kind, Manifest};
+use dot_core::packages::{self as pkg, Elevate, Manager, PackageState};
+use dot_core::system::{self, System};
+use dot_core::{Machine, Os, find_repo};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+type CmdResult<T> = Result<T, String>;
+
+fn text(error: impl std::fmt::Display) -> String {
+    format!("{error:#}")
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    system: System,
+    repo: Option<String>,
+    links: Vec<LinkRow>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkRow {
+    id: String,
+    name: String,
+    /// Path inside the repo.
+    source: String,
+    target: String,
+    merged: bool,
+    status: Option<Status>,
+    problem: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeRow {
+    id: String,
+    name: String,
+    target: String,
+    merged: bool,
+    status: Status,
+    backup: Option<String>,
+    /// See `links::details`.
+    details: Vec<String>,
+    problem: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Packages {
+    manager: Option<Manager>,
+    items: Vec<PackageState>,
+}
+
+struct Context {
+    machine: Machine,
+    repo: PathBuf,
+    manifest: Manifest,
+}
+
+impl Context {
+    fn open() -> CmdResult<Self> {
+        let machine = Machine::current().map_err(text)?;
+        let repo = find_repo(&machine).map_err(text)?;
+        let manifest = Manifest::load(&repo).map_err(text)?;
+        Ok(Self {
+            machine,
+            repo,
+            manifest,
+        })
+    }
+
+    fn items(&self) -> CmdResult<Vec<Item>> {
+        self.manifest.items(&self.repo, &self.machine).map_err(text)
+    }
+}
+
+/// `~/.zshrc` instead of the full path.
+fn short(path: &Path, machine: &Machine) -> String {
+    match path.strip_prefix(&machine.home) {
+        Ok(rest) => format!("~/{}", rest.display()).replace('\\', "/"),
+        Err(_) => path.display().to_string(),
+    }
+}
+
+fn inside(path: &Path, repo: &Path) -> String {
+    let path = path.strip_prefix(repo).unwrap_or(path);
+    path.display().to_string().replace('\\', "/")
+}
+
+fn id(item: &Item) -> String {
+    item.target.display().to_string()
+}
+
+/// File work and package managers would freeze the window on the main thread.
+async fn background<T: Send + 'static>(
+    work: impl FnOnce() -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(text)?
+}
+
+#[tauri::command]
+pub async fn overview() -> CmdResult<Overview> {
+    background(|| {
+        let machine = Machine::current().map_err(text)?;
+        let system = system::detect(&machine);
+        if find_repo(&machine).is_err() {
+            return Ok(Overview {
+                system,
+                repo: None,
+                links: Vec::new(),
+            });
+        }
+        let context = Context::open()?;
+        let links = context
+            .items()?
+            .iter()
+            .map(|item| {
+                let status = links::status(item);
+                LinkRow {
+                    id: id(item),
+                    name: item.name.clone(),
+                    source: inside(&item.source, &context.repo),
+                    target: short(&item.target, &machine),
+                    merged: item.kind == Kind::Merge,
+                    problem: status.as_ref().err().map(text),
+                    status: status.ok(),
+                }
+            })
+            .collect();
+        Ok(Overview {
+            system,
+            repo: Some(short(&context.repo, &machine)),
+            links,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_repo(path: PathBuf) -> CmdResult<()> {
+    background(move || {
+        Machine::current()
+            .and_then(|m| m.save_repo(&path))
+            .map_err(text)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn preview(ids: Vec<String>) -> CmdResult<Vec<ChangeRow>> {
+    background(move || change(&ids, true)).await
+}
+
+#[tauri::command]
+pub async fn apply(ids: Vec<String>) -> CmdResult<Vec<ChangeRow>> {
+    background(move || change(&ids, false)).await
+}
+
+fn change(ids: &[String], dry_run: bool) -> CmdResult<Vec<ChangeRow>> {
+    let context = Context::open()?;
+    let rows = context
+        .items()?
+        .iter()
+        .filter(|item| ids.contains(&id(item)))
+        .map(|item| {
+            let details = links::details(item);
+            let result = links::apply(item, dry_run);
+            let problem = result.as_ref().err().map(text);
+            let done = result.ok();
+            ChangeRow {
+                id: id(item),
+                name: item.name.clone(),
+                target: short(&item.target, &context.machine),
+                merged: item.kind == Kind::Merge,
+                status: done.as_ref().map_or(Status::Conflict, |c| c.status),
+                backup: done
+                    .and_then(|c| c.backup)
+                    .map(|b| short(&b, &context.machine)),
+                details,
+                problem,
+            }
+        })
+        .collect();
+    if !dry_run {
+        context.machine.save_repo(&context.repo).map_err(text)?;
+    }
+    Ok(rows)
+}
+
+/// Shows a linked file, or the repo itself, in the system's file manager.
+#[tauri::command]
+pub async fn reveal(file: Option<String>) -> CmdResult<()> {
+    background(move || {
+        let context = Context::open()?;
+        // Only paths the manifest names, never one the page made up.
+        let path = match file {
+            None => context.repo.clone(),
+            Some(wanted) => context
+                .items()?
+                .into_iter()
+                .find(|item| id(item) == wanted)
+                .map(|item| item.target)
+                .ok_or("that file is not in dotfiles.toml")?,
+        };
+        let mut command = match context.machine.os {
+            Os::Macos => {
+                let mut c = Command::new("open");
+                c.arg("-R").arg(&path);
+                c
+            }
+            Os::Windows => {
+                let mut c = Command::new("explorer");
+                c.arg("/select,").arg(&path);
+                c
+            }
+            Os::Linux => {
+                let mut c = Command::new("xdg-open");
+                c.arg(path.parent().unwrap_or(&path));
+                c
+            }
+        };
+        command.spawn().map(|_| ()).map_err(text)
+    })
+    .await
+}
+
+/// Opens the Windows page where links are allowed.
+#[tauri::command]
+pub fn open_developer_settings() -> CmdResult<()> {
+    Command::new("explorer")
+        .arg("ms-settings:developers")
+        .spawn()
+        .map(|_| ())
+        .map_err(text)
+}
+
+#[tauri::command]
+pub async fn packages() -> CmdResult<Packages> {
+    background(|| {
+        let context = Context::open()?;
+        Ok(match pkg::detect(&context.machine) {
+            None => Packages {
+                manager: None,
+                items: Vec::new(),
+            },
+            Some((manager, program)) => Packages {
+                manager: Some(manager),
+                items: pkg::states(
+                    &context.manifest.packages,
+                    manager,
+                    &program,
+                    &context.machine,
+                ),
+            },
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn install_packages(names: Vec<String>) -> CmdResult<String> {
+    background(move || {
+        let context = Context::open()?;
+        let (manager, program) =
+            pkg::detect(&context.machine).ok_or("no supported package manager found")?;
+        let packages = &context.manifest.packages;
+        let Some(mut command) = pkg::install(packages, &names, manager, &program, Elevate::Pkexec)
+        else {
+            return Ok(String::new());
+        };
+        let output = system::hidden(&mut command).output().map_err(text)?;
+        let printed = [output.stdout, output.stderr]
+            .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string())
+            .join("\n");
+        if output.status.success() {
+            Ok(printed)
+        } else {
+            Err(format!("The package manager failed.\n{printed}"))
+        }
+    })
+    .await
+}
