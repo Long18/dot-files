@@ -29,9 +29,24 @@ It links the configs from this repo into your home folder, so editing a file her
 
 Screenshots use sample data.
 
-## Set up a computer
+## Download
 
-You need [Git](https://git-scm.com), [Rust](https://rustup.rs) and, for the app, [Node 24](https://nodejs.org).
+**[Get the latest version](https://github.com/Long18/dot-files/releases/latest)**
+
+| System | File |
+| --- | --- |
+| macOS, Apple silicon | `Dotfiles_<version>_aarch64.dmg` |
+| macOS, Intel | `Dotfiles_<version>_x64.dmg` |
+| Windows | `Dotfiles_<version>_x64-setup.exe` |
+| Linux | `Dotfiles_<version>_amd64.deb` or `.AppImage` |
+
+The app is not signed with an Apple or Microsoft certificate. On macOS, open it once, then allow it in System Settings > Privacy & Security. On Windows, choose More info > Run anyway.
+
+It works on a clone of this repo, so clone it first and pick that folder when the app asks.
+
+## Set up from the terminal
+
+You need [Git](https://git-scm.com) and [Rust](https://rustup.rs). Building the app also needs [Node 24](https://nodejs.org).
 
 ```bash
 git clone https://github.com/Long18/dot-files.git
@@ -46,15 +61,7 @@ dot packages --install
 
 `~/.local/bin` has to be on your `PATH`. The zsh config here adds it. On Windows, add it yourself.
 
-The app does the same with a window:
-
-```bash
-cd app
-npm ci
-npx tauri build
-```
-
-The first time, it asks for the folder of this repo.
+To build the app yourself, run `npm ci` and `npx tauri build` in `app/`.
 
 What is different on each system:
 
@@ -138,7 +145,6 @@ If you fork this, make your own key with `npx tauri signer generate`, put the pu
 ## Limits
 
 - I use this on macOS. Windows and Linux are built and tested in CI, but I have not used the window there.
-- The app is not signed with an Apple or Microsoft certificate, so both systems warn the first time you open it.
 - There is no undo button. To go back, delete the link and rename the `.old` file.
 - An old `.old` file is never overwritten. The next backup gets a number.
 
