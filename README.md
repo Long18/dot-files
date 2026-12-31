@@ -1,3 +1,161 @@
+<p align="center">
+  <img src="docs/icon.png" alt="" width="112">
+</p>
+
 # Dotfiles
 
-My shell, editor and coding-agent configs.
+[![CI](https://github.com/Long18/dot-files/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/Long18/dot-files/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+My shell, editor and coding-agent configs, with a small Rust app that puts them in place on macOS, Windows and Linux.
+
+![Home, with the system, links, packages and app version](docs/screenshots/home.png)
+
+It links the configs from this repo into your home folder, so editing a file here changes it everywhere it is used. Before it touches anything it shows what will change, and a file you already have is kept next to the new one as `.old`.
+
+## Screenshots
+
+| Links | Packages |
+| --- | --- |
+| ![Links in dark mode](docs/screenshots/links.png) | ![Packages in light mode](docs/screenshots/packages.png) |
+
+| Space | TUI |
+| --- | --- |
+| ![The Space style](docs/screenshots/space.png) | ![The TUI style](docs/screenshots/tui.png) |
+
+| Settings | Light |
+| --- | --- |
+| ![Settings in the TUI style](docs/screenshots/settings.png) | ![Home in light mode](docs/screenshots/home-light.png) |
+
+Screenshots use sample data.
+
+## Set up a computer
+
+You need [Git](https://git-scm.com), [Rust](https://rustup.rs) and, for the app, [Node 24](https://nodejs.org).
+
+```bash
+git clone https://github.com/Long18/dot-files.git
+cd dot-files
+cargo install --path crates/dot-cli --root ~/.local
+
+dot system            # what this computer is, and what it needs first
+dot apply --dry-run   # what would change
+dot apply
+dot packages --install
+```
+
+`~/.local/bin` has to be on your `PATH`. The zsh config here adds it. On Windows, add it yourself.
+
+The app does the same with a window:
+
+```bash
+cd app
+npm ci
+npx tauri build
+```
+
+The first time, it asks for the folder of this repo.
+
+What is different on each system:
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Packages from | Homebrew | Scoop | apt, pacman or Homebrew |
+| Shell config | zsh | PowerShell 7, and cmd through Clink | zsh |
+| Do this first | Install Homebrew | Install Scoop, turn on Developer Mode | |
+
+Windows only allows links with Developer Mode on. Without it, `dot apply` says so and leaves your files alone. It does not copy instead, because copies drift apart without anyone noticing.
+
+For Linux inside Windows, run `wsl --install` in PowerShell, then follow the Linux steps in there.
+
+## What goes where
+
+`dotfiles.toml` lists every link and package. Add an entry there and both the app and `dot` pick it up.
+
+| Folder | Holds |
+| --- | --- |
+| `shell/` | zsh and PowerShell configs, the cmd prompt |
+| `neovim/` | Neovim. [Notes](neovim/README.md) |
+| `vim/` | IdeaVim, and an older Vim config |
+| `agents/` | One set of rules for Claude Code, Codex and Cursor, plus Claude Code settings |
+| `winfetch/` | Winfetch |
+| `crates/dot-core/` | The code that links, merges, installs and checks |
+| `crates/dot-cli/` | The `dot` command |
+| `app/` | The window: Tauri and React |
+
+Two things stay out of the repo, in `~/.config/dotfiles/`:
+
+- `secrets.env` for keys. Copy [`secrets.env.example`](secrets.env.example) to start.
+- `local.zsh` or `local.ps1` for lines only one computer needs.
+
+## The `dot` command
+
+| Command | What it does |
+| --- | --- |
+| `dot system` | Shows the system, shell and package manager, and what is missing |
+| `dot status` | Compares this computer with the repo |
+| `dot check` | The same, but exits with 1 when something differs |
+| `dot apply [--dry-run]` | Links and merges everything |
+| `dot packages [--install]` | Lists packages, or installs the missing ones |
+| `dot unity new <branch>` | Makes a Git worktree of a Unity project with `Library` already in it |
+| `dot unity list`, `recycle`, `remove` | Looks after those worktrees |
+| `dot seed <path>` | Copies the files listed in `.worktreeinclude` into a worktree |
+
+### Unity worktrees
+
+A fresh worktree makes Unity import the whole project again. `dot unity new` copies `Library` from a checkout that already has it. On APFS the copy is a clone, so it takes almost no extra space until files change.
+
+`Library` is never shared between two checkouts, because Unity allows one Editor per `Library`. `recycle` and `remove` refuse when the Editor is open, when there are uncommitted changes, or when commits are not pushed.
+
+## Coding agents
+
+Claude Code, Codex and Cursor all read [`agents/AGENTS.md`](agents/AGENTS.md). Change it once and all three follow.
+
+> [!WARNING]
+> The Claude Code settings here turn on `bypassPermissions`, so Claude runs commands without asking. The usual forms of `git reset --hard`, `git push --force`, `git clean -f` and `git branch -D` are denied. `rm -rf` is not. Read [`settings.json`](agents/claude/settings.json) before you apply it, or remove its `[[merge]]` entry from `dotfiles.toml`.
+
+Those settings are merged, not linked. Claude Code writes to the same file, so your own keys stay.
+
+[What I actually use](docs/agent-usage.md) has the counts behind some of these choices.
+
+## The app
+
+Three styles (Modern, Space, TUI), five colours, light and dark. Blur and opacity are settings, and opacity goes down to 0. Blur needs macOS or Windows.
+
+It checks for a new version when it opens and can install it. You can turn the check off.
+
+## Release a version
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The tag is the version. GitHub Actions builds and signs the app for all three systems and publishes it once every build has passed. Installed apps then offer the update.
+
+If you fork this, make your own key with `npx tauri signer generate`, put the public half in `app/src-tauri/tauri.conf.json`, and save the private half as the `TAURI_SIGNING_PRIVATE_KEY` secret.
+
+## Limits
+
+- I use this on macOS. Windows and Linux are built and tested in CI, but I have not used the window there.
+- The app is not signed with an Apple or Microsoft certificate, so both systems warn the first time you open it.
+- There is no undo button. To go back, delete the link and rename the `.old` file.
+- An old `.old` file is never overwritten. The next backup gets a number.
+
+## Work on it
+
+```bash
+cargo test
+cargo clippy --workspace --all-targets -- -D warnings
+
+cd app
+npm run dev      # the window in a browser, with sample data
+npm test
+npm run tauri:dev
+```
+
+Add `?os=windows` or `?os=linux` to the browser address to see the other systems. Set `DOTFILES_HOME` to a temporary folder to try `dot` without touching your own files.
+
+## License
+
+[MIT](LICENSE)
