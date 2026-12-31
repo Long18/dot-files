@@ -24,7 +24,8 @@ else
   autoload -Uz compinit && compinit
 fi
 
-(( $+commands[fzf] )) && source <(fzf --zsh 2>/dev/null)
+# Its keys need a terminal, which a shell started by a script does not have.
+[[ -t 0 ]] && (( $+commands[fzf] )) && source <(fzf --zsh 2>/dev/null)
 (( $+commands[zoxide] )) && eval "$(zoxide init zsh)"
 
 # `ls` stays the system one, because coding agents call it with flags eza reads differently.
