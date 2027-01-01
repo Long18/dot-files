@@ -3,6 +3,7 @@
 use dot_core::links::{self, Status};
 use dot_core::manifest::{Item, Kind, Manifest};
 use dot_core::packages::{self as pkg, Elevate, Manager, PackageState};
+use dot_core::scan;
 use dot_core::system::{self, System};
 use dot_core::{Machine, Os, find_repo};
 use serde::Serialize;
@@ -55,6 +56,21 @@ pub struct ChangeRow {
 pub struct Packages {
     manager: Option<Manager>,
     items: Vec<PackageState>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanRow {
+    repos: Vec<String>,
+    configs: Vec<ConfigRow>,
+    new_repo: String,
+}
+
+#[derive(Serialize)]
+pub struct ConfigRow {
+    name: &'static str,
+    target: &'static str,
+    secret: bool,
 }
 
 struct Context {
@@ -145,10 +161,45 @@ pub async fn overview() -> CmdResult<Overview> {
 }
 
 #[tauri::command]
-pub async fn set_repo(path: PathBuf) -> CmdResult<()> {
+pub async fn set_repo(path: String) -> CmdResult<()> {
     background(move || {
         Machine::current()
-            .and_then(|m| m.save_repo(&path))
+            .and_then(|m| m.save_repo(&m.expand(&path)))
+            .map_err(text)
+    })
+    .await
+}
+
+/// Looks for a dotfiles repo, and for configs a new one could start from.
+#[tauri::command]
+pub async fn scan_home() -> CmdResult<ScanRow> {
+    background(|| {
+        let machine = Machine::current().map_err(text)?;
+        let found = scan::scan(&machine);
+        Ok(ScanRow {
+            repos: found.repos.iter().map(|p| short(p, &machine)).collect(),
+            configs: found
+                .configs
+                .into_iter()
+                .map(|c| ConfigRow {
+                    name: c.name,
+                    target: c.target,
+                    secret: c.secret,
+                })
+                .collect(),
+            new_repo: short(&found.new_repo, &machine),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn create_repo(path: String, targets: Vec<String>) -> CmdResult<()> {
+    background(move || {
+        let machine = Machine::current().map_err(text)?;
+        let repo = machine.expand(&path);
+        scan::create(&machine, &repo, &targets)
+            .and_then(|()| machine.save_repo(&repo))
             .map_err(text)
     })
     .await

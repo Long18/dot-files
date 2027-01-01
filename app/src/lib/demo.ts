@@ -23,15 +23,18 @@ const SYSTEMS: Record<System["os"], System> = {
 
 const MANAGERS: Record<System["os"], string> = { macos: "brew", windows: "scoop", linux: "apt" };
 
+/** `?setup=found` and `?setup=new` show the first run. */
+const asks = (name: string) => ("location" in globalThis ? new URLSearchParams(location.search).get(name) : null);
+
 /** Open the browser preview with `?os=windows` or `?os=linux` to see the other systems. */
 function sampleSystem(): System {
-  const asked = "location" in globalThis ? new URLSearchParams(location.search).get("os") : null;
-  return SYSTEMS[asked as System["os"]] ?? SYSTEMS.macos;
+  return SYSTEMS[asks("os") as System["os"]] ?? SYSTEMS.macos;
 }
 
 /** `wait` slows installs down so the browser preview shows their progress. */
 export function demoApi(wait = 0): Api {
   const system = sampleSystem();
+  let repo = asks("setup") ? null : "~/dot-files";
   const links = [
     link("Zsh", "shell/zshrc", "~/.zshrc", "conflict"),
     link("IdeaVim", "vim/vimrc", "~/.ideavimrc", "drift"),
@@ -75,8 +78,32 @@ export function demoApi(wait = 0): Api {
         problem: null,
       }));
   return {
-    overview: async () => ({ system, repo: "~/dot-files", links: links.map((l) => ({ ...l })) }),
-    chooseRepo: async () => true,
+    overview: async () => ({ system, repo, links: repo ? links.map((l) => ({ ...l })) : [] }),
+    async chooseRepo() {
+      repo = "~/dot-files";
+      return true;
+    },
+    async useRepo(path) {
+      repo = path;
+    },
+    async scan() {
+      await pause(wait / 2);
+      return {
+        repos: asks("setup") === "new" ? [] : ["~/dot-files", "~/Projects/dotfiles"],
+        configs: [
+          { name: "Zsh", target: "~/.zshrc", secret: false },
+          { name: "Bash", target: "~/.bashrc", secret: true },
+          { name: "Git", target: "~/.gitconfig", secret: false },
+          { name: "Neovim", target: "~/.config/nvim", secret: false },
+          { name: "Claude Code rules", target: "~/.claude/CLAUDE.md", secret: false },
+        ],
+        newRepo: "~/dotfiles",
+      };
+    },
+    async createRepo(path) {
+      await pause(wait / 2);
+      repo = path;
+    },
     preview: async (ids) => changes(ids),
     async apply(ids) {
       const done = changes(ids);

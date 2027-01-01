@@ -37,6 +37,14 @@ export interface Overview {
   links: LinkRow[];
 }
 
+/** What the first run found on this computer. */
+export interface Scan {
+  repos: string[];
+  configs: { name: string; target: string; /** A line looks like a password or key. */ secret: boolean }[];
+  /** Where a new repo would go. */
+  newRepo: string;
+}
+
 export interface Change {
   id: string;
   name: string;

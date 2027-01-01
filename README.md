@@ -42,7 +42,12 @@ Screenshots use sample data.
 
 The app is not signed with an Apple or Microsoft certificate. On macOS, open it once, then allow it in System Settings > Privacy & Security. On Windows, choose More info > Run anyway.
 
-It works on a clone of this repo, so clone it first and pick that folder when the app asks.
+The first time it opens, the app looks through your home folder for a folder with `dotfiles.toml` in it.
+
+- If it finds one, it asks whether it is yours, then shows what would change before you apply it.
+- If it finds none, it offers to make `~/dotfiles` from the configs you already have. Files that look like they hold a password or key start switched off.
+
+To use the configs in this repo, clone it first. Settings > Repo > Scan looks again later.
 
 ## Set up from the terminal
 
@@ -54,8 +59,7 @@ cd dot-files
 cargo install --path crates/dot-cli --root ~/.local
 
 dot system            # what this computer is, and what it needs first
-dot apply --dry-run   # what would change
-dot apply
+dot setup             # finds this repo, shows what would change, then asks
 dot packages --install
 ```
 
@@ -99,6 +103,7 @@ Two things stay out of the repo, in `~/.config/dotfiles/`:
 
 | Command | What it does |
 | --- | --- |
+| `dot setup` | Finds your dotfiles or makes new ones, and asks before each step |
 | `dot system` | Shows the system, shell and package manager, and what is missing |
 | `dot status` | Compares this computer with the repo |
 | `dot check` | The same, but exits with 1 when something differs |

@@ -51,8 +51,15 @@
   white-space: pre;
 }
 
-.empty .title {
+.empty .title,
+.setup .title {
+  max-width: 100%;
+  text-align: center;
   white-space: normal;
+}
+
+.setup .head {
+  max-width: 100%;
 }
 
 .title.big {
@@ -975,11 +982,33 @@ li + li > .row::before,
 
 .empty {
   display: grid;
-  align-content: center;
+  align-self: center;
   justify-items: center;
   gap: 14px;
-  min-height: 100%;
+  padding: 24px 28px;
+  border-radius: var(--round);
+  background: var(--glass);
   text-align: center;
+}
+
+/* First run */
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.pick > span:not(.switch) {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick small {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--soft);
+  font-size: var(--small);
 }
 
 /* Smaller windows: four cards, then two, then one. Rows stack before they get cut off. */

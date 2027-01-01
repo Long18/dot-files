@@ -11,6 +11,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::overview,
             commands::set_repo,
+            commands::scan_home,
+            commands::create_repo,
             commands::preview,
             commands::apply,
             commands::reveal,

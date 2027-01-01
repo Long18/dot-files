@@ -1,12 +1,17 @@
 // The only bridge to Rust. In a plain browser (development, tests) an in-memory demo answers instead.
 
 import type { Mode } from "./settings";
-import type { Change, Overview, Packages } from "./types";
+import type { Change, Overview, Packages, Scan } from "./types";
 
 export interface Api {
   overview(): Promise<Overview>;
   /** Opens the folder picker. `false` when it was closed without a choice. */
   chooseRepo(): Promise<boolean>;
+  useRepo(path: string): Promise<void>;
+  /** Looks for a dotfiles repo, and for configs a new one could start from. */
+  scan(): Promise<Scan>;
+  /** Makes a repo with copies of these configs, and uses it. */
+  createRepo(path: string, targets: string[]): Promise<void>;
   preview(ids: string[]): Promise<Change[]>;
   apply(ids: string[]): Promise<Change[]>;
   /** Shows a linked file in the file manager, or the repo when there is no id. */
@@ -38,6 +43,9 @@ async function connect(): Promise<Api> {
       await invoke("set_repo", { path });
       return true;
     },
+    useRepo: (path) => invoke("set_repo", { path }),
+    scan: () => invoke("scan_home"),
+    createRepo: (path, targets) => invoke("create_repo", { path, targets }),
     preview: (ids) => invoke("preview", { ids }),
     apply: (ids) => invoke("apply", { ids }),
     reveal: (id) => invoke("reveal", { file: id ?? null }),

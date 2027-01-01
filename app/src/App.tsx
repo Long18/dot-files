@@ -11,11 +11,12 @@ import { Home } from "./pages/Home";
 import { Links } from "./pages/Links";
 import { Packages } from "./pages/Packages";
 import { Settings } from "./pages/Settings";
+import { Setup } from "./pages/Setup";
 
 export function App() {
   const [page, setPage] = useState<PageId>("home");
-  const { overview, packages, preview, busy, error, note } = useStore();
-  const { load, loadPackages, chooseRepo, dismissError } = useStore.getState();
+  const { overview, packages, found, preview, busy, error, note } = useStore();
+  const { load, loadPackages, scan, chooseRepo, dismissError } = useStore.getState();
   const animations = useSettings((s) => s.motion);
   const updateReady = useUpdates((s) => s.state.step === "available");
 
@@ -45,6 +46,12 @@ export function App() {
     if (repo && !packages && !busy && !error) void loadPackages();
   }, [repo, packages, busy, error, loadPackages]);
 
+  // First run: look before asking. A failed look shows its error and the folder button.
+  const lost = overview !== null && !repo;
+  useEffect(() => {
+    if (lost && !found && !busy && !error) void scan();
+  }, [lost, found, busy, error, scan]);
+
   const waiting = {
     links: overview?.links.some(needsWork) ?? false,
     packages: packages?.items.some((p) => !p.installed) ?? false,
@@ -64,16 +71,25 @@ export function App() {
             </button>
           </div>
         )}
-        {overview && !repo && (
-          <div className="empty">
-            <h1 className="title">Where are your dotfiles?</h1>
-            <p>Pick the folder that has dotfiles.toml in it.</p>
-            <Button strong onClick={() => void chooseRepo()}>
-              Choose folder
-            </Button>
+        {lost && !found && (
+          <div className="view">
+            <div className="empty">
+              <h1 className="title">{error ? "Where are your dotfiles?" : "Looking for your dotfiles"}</h1>
+              <p>{error ? "Pick the folder that has dotfiles.toml in it." : "In your home folder and a few levels down."}</p>
+              {error && (
+                <Button strong onClick={() => void chooseRepo()}>
+                  Choose folder
+                </Button>
+              )}
+            </div>
           </div>
         )}
-        {overview && repo && (
+        {found && (
+          <div className="view">
+            <Setup found={found} current={repo} />
+          </div>
+        )}
+        {overview && repo && !found && (
           <AnimatePresence mode="wait">
             <motion.div key={page} className="view" exit={{ opacity: 0, scale: 0.985 }} transition={{ duration: 0.12 }}>
               {page === "home" && <Home overview={overview} onOpen={setPage} />}
@@ -91,7 +107,7 @@ export function App() {
           </motion.p>
         )}
       </AnimatePresence>
-      {repo && <Dock page={page} waiting={waiting} onPick={setPage} />}
+      {repo && !found && <Dock page={page} waiting={waiting} onPick={setPage} />}
       <p className="visually-hidden" role="status">
         {busy ?? ""}
       </p>

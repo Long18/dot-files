@@ -1,10 +1,12 @@
 import { create } from "zustand";
 import { getApi } from "./api";
-import type { Change, LinkRow, Overview, Packages } from "./types";
+import type { Change, LinkRow, Overview, Packages, Scan } from "./types";
 
 interface State {
   overview: Overview | null;
   packages: Packages | null;
+  /** Set while the app asks which repo to use. */
+  found: Scan | null;
   /** The changes waiting for a yes or no. */
   preview: Change[] | null;
   /** Packages being installed right now. */
@@ -19,6 +21,10 @@ interface State {
 
   load(): Promise<void>;
   chooseRepo(): Promise<void>;
+  scan(): Promise<void>;
+  closeScan(): void;
+  useRepo(path: string): Promise<void>;
+  createRepo(targets: string[]): Promise<void>;
   openPreview(ids: string[]): Promise<void>;
   closePreview(): void;
   applyPreview(): Promise<void>;
@@ -58,10 +64,17 @@ export const useStore = create<State>()((set, get) => {
     }
   }
   const overview = async () => (await getApi()).overview();
+  /** Opens a repo that was just picked, and shows right away what it would change. */
+  async function opened(): Promise<Partial<State>> {
+    const next = await overview();
+    const ids = next.links.filter(needsWork).map((l) => l.id);
+    return { overview: next, packages: null, found: null, preview: ids.length ? await (await getApi()).preview(ids) : null };
+  }
 
   return {
     overview: null,
     packages: null,
+    found: null,
     preview: null,
     installing: [],
     note: null,
@@ -73,7 +86,22 @@ export const useStore = create<State>()((set, get) => {
     chooseRepo: () =>
       run("Opening the repo", async () => {
         const chosen = await (await getApi()).chooseRepo();
-        return chosen ? { overview: await overview(), packages: null } : {};
+        return chosen ? opened() : {};
+      }),
+    scan: () => run("Looking for your dotfiles", async () => ({ found: await (await getApi()).scan() })),
+    closeScan: () => set({ found: null }),
+    useRepo: (path) =>
+      run("Opening the repo", async () => {
+        await (await getApi()).useRepo(path);
+        return opened();
+      }),
+    createRepo: (targets) =>
+      run("Creating the repo", async () => {
+        const path = get().found?.newRepo;
+        if (!path) return {};
+        await (await getApi()).createRepo(path, targets);
+        get().say(`Created ${path}`);
+        return opened();
       }),
     openPreview: (ids) =>
       run("Preparing the preview", async () => ({ preview: await (await getApi()).preview(ids) })),

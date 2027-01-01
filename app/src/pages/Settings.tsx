@@ -52,7 +52,7 @@ function Choice<T extends string>(props: { label: string; options: readonly T[];
 export function Settings({ repo }: { repo: string }) {
   const { style, colour, mode, blur, opacity, motion: moves, checkOnStart, checkOnFocus, set, setStyle } = useSettings();
   const busy = useStore((s) => s.busy);
-  const { chooseRepo, reveal } = useStore.getState();
+  const { chooseRepo, reveal, scan } = useStore.getState();
   const { version, state, check, install } = useUpdates();
   return (
     <div className="column">
@@ -112,6 +112,9 @@ export function Settings({ repo }: { repo: string }) {
             </button>
           }
         >
+          <Button working={busy === "Looking for your dotfiles"} blocked={busy && `${busy}. One moment`} onClick={() => void scan()}>
+            Scan
+          </Button>
           <Button working={busy === "Opening the repo"} blocked={busy && `${busy}. One moment`} onClick={() => void chooseRepo()}>
             Change
           </Button>

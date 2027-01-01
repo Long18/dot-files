@@ -9,6 +9,25 @@ beforeEach(() => {
   useStore.setState(useStore.getInitialState(), true);
 });
 
+describe("the first run", () => {
+  it("opens the repo that was found and shows its changes, without applying them", async () => {
+    await state().scan();
+    await state().useRepo(state().found!.repos[0]!);
+    expect(state().found).toBeNull();
+    expect(state().preview).toHaveLength(4);
+    expect(state().overview!.links.filter(needsWork)).toHaveLength(4);
+  });
+
+  it("stays on the question when creating fails", async () => {
+    await state().scan();
+    const create = vi.spyOn(await getApi(), "createRepo").mockRejectedValue("disk full");
+    await state().createRepo(["~/.zshrc"]);
+    expect(create).toHaveBeenCalledWith("~/dotfiles", ["~/.zshrc"]);
+    expect(state().error).toBe("disk full");
+    expect(state().found).not.toBeNull();
+  });
+});
+
 describe("links", () => {
   it("previews first and changes nothing until applied", async () => {
     await state().load();
