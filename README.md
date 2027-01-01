@@ -133,6 +133,17 @@ Those settings are merged, not linked. Claude Code writes to the same file, so y
 
 [What I actually use](docs/agent-usage.md) has the counts behind some of these choices.
 
+## When something goes wrong
+
+The app writes problems, and the steps before them, to `~/.config/dotfiles/logs/dotfiles.log`. It stays on your computer.
+
+An error message has a **Report** button, and so has Settings > Problems. It opens an issue that is already written: what went wrong, the system and version, and the end of the log. You read it, add what you were doing, and choose:
+
+- **Send as you**, when the [GitHub CLI](https://cli.github.com) is installed and signed in. If the same problem was reported before, it shows you that issue first.
+- **Open on GitHub**, which fills in the page in your browser.
+
+Issues are public. Your home folder, user name, email addresses and anything that looks like a key are taken out before it reaches the log, but read it before you send it. The app has no GitHub password or token of its own.
+
 ## The app
 
 Three styles (Modern, Space, TUI), five colours, light and dark. Blur and opacity are settings, and opacity goes down to 0. Blur needs macOS or Windows.
