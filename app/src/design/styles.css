@@ -28,7 +28,14 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
 
-  :is(.dock, .dock button, .switch, .switch span, .dot, .dock-dot, .slider input, .count, .bar) {
+  /* Code is case sensitive, and so are paths. */
+  code,
+  pre {
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  :is(.dock, .dock button, .switch, .switch span, .dot, .dock-dot, .slider input, .count, .bar, .line mark) {
     border-radius: 0;
   }
 

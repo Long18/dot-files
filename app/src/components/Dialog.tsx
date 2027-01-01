@@ -7,6 +7,8 @@ const settle = [0.2, 0.9, 0.3, 1] as const;
 interface Props {
   title: string;
   onClose: () => void;
+  /** Room for something to read, not just a question. */
+  wide?: boolean;
   /** Work is running that closing would hide. */
   locked?: boolean;
   /** `leave` plays the way out, then calls `onClose`. */
@@ -14,8 +16,9 @@ interface Props {
 }
 
 /** A question in the middle of the window. It opens as a small bar that grows wide, then tall. */
-export function Dialog({ title, onClose, locked = false, children }: Props) {
+export function Dialog({ title, onClose, wide = false, locked = false, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
   const [leaving, setLeaving] = useState(false);
   const leave = () => {
     if (!locked) setLeaving(true);
@@ -23,6 +26,8 @@ export function Dialog({ title, onClose, locked = false, children }: Props) {
 
   useEffect(() => {
     dialog.current?.showModal();
+    // Otherwise the first button looks picked before anyone touched anything. Tab still starts there.
+    sheet.current?.focus();
   }, []);
 
   return (
@@ -40,9 +45,12 @@ export function Dialog({ title, onClose, locked = false, children }: Props) {
       }}
     >
       <motion.div
+        ref={sheet}
+        tabIndex={-1}
         className="sheet"
+        data-wide={wide}
         initial={{ width: 160, height: 46, opacity: 0 }}
-        animate={leaving ? { width: 160, height: 46, opacity: 0 } : { width: "min(540px, 100%)", height: "auto", opacity: 1 }}
+        animate={leaving ? { width: 160, height: 46, opacity: 0 } : { width: wide ? "min(1120px, 100%)" : "min(540px, 100%)", height: "auto", opacity: 1 }}
         transition={
           leaving
             ? { height: { duration: 0.2, ease: settle }, width: { duration: 0.2, delay: 0.08, ease: settle }, opacity: { duration: 0.12, delay: 0.18 } }

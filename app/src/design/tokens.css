@@ -64,6 +64,8 @@
   --danger: oklch(0.74 0.14 25);
   /* Green in every colour, or an orange accent reads as a warning. */
   --ok: oklch(0.74 0.13 152);
+  /* Yours and staying: neither coming nor going, so neither green nor red. */
+  --keep: oklch(0.72 0.11 250);
   --veil: oklch(0 0 0 / 0.4);
 }
 
@@ -81,6 +83,7 @@
   --sheet: oklch(0.985 0.006 var(--hue));
   --danger: oklch(0.52 0.18 27);
   --ok: oklch(0.56 0.13 152);
+  --keep: oklch(0.5 0.13 250);
   --veil: oklch(0.2 0.02 var(--hue) / 0.25);
 }
 

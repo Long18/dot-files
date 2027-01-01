@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useState } from "react";
 import { Button } from "./components/Button";
-import { ChangeDialog } from "./components/ChangeDialog";
+import { ReviewDialog } from "./components/ReviewDialog";
 import { Dock, type PageId, PAGES } from "./components/Dock";
 import { Icon } from "./components/Icon";
 import { UpdateDialog } from "./components/UpdateDialog";
@@ -124,7 +124,7 @@ export function App() {
       <p className="visually-hidden" role="status">
         {busy ?? ""}
       </p>
-      {preview && <ChangeDialog changes={preview} />}
+      {preview && <ReviewDialog changes={preview} />}
       {/* One question at a time, and never in the middle of an install. */}
       {!preview && !setup && !busy && <UpdateDialog />}
     </MotionConfig>

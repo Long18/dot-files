@@ -1,7 +1,7 @@
 // An in-memory backend with sample data. It never touches the computer.
 
 import type { Api } from "./api";
-import type { Change, GitState, LinkRow, PackageRow, Status, System } from "./types";
+import type { Change, DiffBlock, DiffLine, FileDiff, GitState, LinkRow, PackageRow, Status, System } from "./types";
 
 const link = (name: string, source: string, target: string, status: Status, merged = false): LinkRow => ({
   id: target,
@@ -12,6 +12,68 @@ const link = (name: string, source: string, target: string, status: Status, merg
   status,
   problem: null,
 });
+
+const line = (number: number, text: string, strong?: string): DiffLine => {
+  const at = strong ? text.indexOf(strong) : -1;
+  if (!strong || at < 0) return { number, parts: [{ text, strong: false }] };
+  const parts = [
+    { text: text.slice(0, at), strong: false },
+    { text: strong, strong: true },
+    { text: text.slice(at + strong.length), strong: false },
+  ];
+  return { number, parts: parts.filter((p) => p.text) };
+};
+const lines = (from: number, text: string) => text.split("\n").map((l, i) => line(from + i, l));
+const file = (blocks: DiffBlock[], keepable: boolean, path = ""): FileDiff => {
+  const count = (side: "old" | "new") => blocks.reduce((n, b) => n + (b.kind === "change" ? b[side].length : 0), 0);
+  return { path, added: count("new"), removed: count("old"), blocks, note: null, keepable, print: "demo" };
+};
+
+const SHARED = "\ntypeset -U path PATH\npath=(~/.local/bin $path)\n\n# Oh My Zsh, when it is installed\nexport ZSH=~/.oh-my-zsh\nif [[ -r $ZSH/oh-my-zsh.sh ]]; then\n  ZSH_THEME=robbyrussell\n  plugins=(git)\n  source $ZSH/oh-my-zsh.sh\nfi";
+
+/** Sample text for the changes, one of every kind. */
+function diffs(id: string, status: Status | null, merged: boolean, earlier: boolean): FileDiff[] {
+  if (status === "ok") {
+    return earlier ? [file([{ kind: "change", index: 0, old: lines(1, "Always answer in English."), new: lines(1, "Reply in the language I write in."), secret: false }], false)] : [];
+  }
+  if (merged) {
+    return [
+      file(
+        [
+          { kind: "same", lines: lines(1, "{") },
+          { kind: "change", index: 0, old: [line(2, '  "model": "opus"', "")], new: [line(2, '  "model": "opus",', ","), ...lines(3, '  "permissions": {\n    "deny": [\n      "Bash(git reset --hard*)",\n      "Bash(git push --force*)"\n    ]\n  }')], secret: false },
+          { kind: "same", lines: lines(3, "}") },
+        ],
+        false,
+      ),
+    ];
+  }
+  if (status === "missing") return [file([{ kind: "change", index: 0, old: [], new: lines(1, "# How to answer\n\n- Reply in the language I write in.\n- Solution first, reasoning after."), secret: false }], false)];
+  if (id === "~/.ideavimrc") {
+    return [
+      file(
+        [
+          { kind: "same", lines: lines(1, "set number\nset relativenumber") },
+          { kind: "change", index: 0, old: [line(3, "set scrolloff=3", "3")], new: [line(3, "set scrolloff=5", "5")], secret: false },
+          { kind: "change", index: 1, old: [], new: lines(4, "set ideajoin\nset commentary"), secret: false },
+        ],
+        true,
+      ),
+    ];
+  }
+  return [
+    file(
+      [
+        { kind: "change", index: 0, old: [line(1, "export EDITOR=vim", "vim")], new: [line(1, "export EDITOR=nvim", "nvim")], secret: false },
+        { kind: "same", lines: lines(2, SHARED) },
+        { kind: "change", index: 1, old: lines(13, "alias gs='git status'\nalias gp='git pull'"), new: lines(13, "(( $+commands[zoxide] )) && eval \"$(zoxide init zsh)\""), secret: false },
+        { kind: "same", lines: lines(15, "") },
+        { kind: "change", index: 2, old: lines(16, "export NOTES_API_TOKEN=abcd1234efgh"), new: [], secret: true },
+      ],
+      true,
+    ),
+  ];
+}
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -72,12 +134,7 @@ export function demoApi(wait = 0): Api {
         merged,
         status: status ?? "ok",
         backup: status === "conflict" || (merged && status === "drift") ? `${target}.old` : null,
-        details:
-          status === "conflict"
-            ? ["export EDITOR=vim", "alias gs='git status'"]
-            : merged && status === "drift"
-              ? ["permissions", "hooks"]
-              : [],
+        files: diffs(id, status, merged, undoable.has(id)),
         previous: status === "ok" && undoable.has(id) ? `${target}.old` : null,
         problem: null,
       }));
@@ -118,8 +175,9 @@ export function demoApi(wait = 0): Api {
       repo = path;
     },
     preview: async (ids) => changes(ids),
-    async apply(ids) {
+    async apply(ids, kept) {
       const done = changes(ids);
+      if (kept.length) git = { ...git, changed: git.changed + kept.length };
       for (const c of done) if (c.backup) undoable.add(c.id);
       for (const l of links) if (ids.includes(l.id)) l.status = "ok";
       return done;

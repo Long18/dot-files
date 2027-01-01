@@ -1,5 +1,6 @@
 //! What the UI can ask for. Thin wrappers over `dot_core`; the shapes match `app/src/lib/types.ts`.
 
+use dot_core::diff::{self, FileDiff, Keep};
 use dot_core::links::{self, Status};
 use dot_core::manifest::{Item, Kind, Manifest};
 use dot_core::packages::{self as pkg, Elevate, Manager, PackageState};
@@ -7,7 +8,7 @@ use dot_core::repo;
 use dot_core::scan::{self, Event};
 use dot_core::system::{self, System};
 use dot_core::{Machine, Os, find_repo};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,8 +54,8 @@ pub struct ChangeRow {
     backup: Option<String>,
     /// The earlier file `undo` would put back.
     previous: Option<String>,
-    /// See `links::details`.
-    details: Vec<String>,
+    /// Every file that reads differently afterwards. For an applied link, since the earlier file.
+    files: Vec<FileDiff>,
     problem: Option<String>,
 }
 
@@ -275,26 +276,45 @@ pub async fn create_repo(path: String, targets: Vec<String>) -> CmdResult<()> {
 
 #[tauri::command]
 pub async fn preview(ids: Vec<String>) -> CmdResult<Vec<ChangeRow>> {
-    background(move || change(&ids, true)).await
+    background(move || change(&ids, None)).await
+}
+
+/// What stays as it is on this computer, per item.
+#[derive(Deserialize)]
+pub struct Kept {
+    id: String,
+    files: Vec<Keep>,
 }
 
 #[tauri::command]
-pub async fn apply(ids: Vec<String>) -> CmdResult<Vec<ChangeRow>> {
-    background(move || change(&ids, false)).await
+pub async fn apply(ids: Vec<String>, kept: Vec<Kept>) -> CmdResult<Vec<ChangeRow>> {
+    background(move || change(&ids, Some(&kept))).await
 }
 
-fn change(ids: &[String], dry_run: bool) -> CmdResult<Vec<ChangeRow>> {
+/// `kept` is `None` for a look without changing anything.
+fn change(ids: &[String], kept: Option<&[Kept]>) -> CmdResult<Vec<ChangeRow>> {
     let context = Context::open()?;
     let rows = context
         .items()?
         .iter()
         .filter(|item| ids.contains(&id(item)))
         .map(|item| {
-            let details = links::details(item);
+            let files = match kept {
+                None if matches!(links::status(item), Ok(Status::Ok)) => diff::since(item),
+                None => diff::diff(item),
+                Some(_) => Ok(Vec::new()),
+            };
             let previous = links::previous(item).map(|p| short(&p, &context.machine));
-            let result = links::apply(item, dry_run);
+            let result = match kept {
+                None => links::apply(item, true),
+                Some(kept) => {
+                    let mine = kept.iter().find(|k| k.id == id(item));
+                    diff::apply_keeping(item, mine.map_or(&[], |k| &k.files))
+                }
+            };
+            let result = result.and_then(|change| Ok((change, files?)));
             let problem = result.as_ref().err().map(text);
-            let done = result.ok();
+            let (done, files) = result.ok().unzip();
             ChangeRow {
                 id: id(item),
                 name: item.name.clone(),
@@ -304,13 +324,13 @@ fn change(ids: &[String], dry_run: bool) -> CmdResult<Vec<ChangeRow>> {
                 backup: done
                     .and_then(|c| c.backup)
                     .map(|b| short(&b, &context.machine)),
-                details,
+                files: files.unwrap_or_default(),
                 previous,
                 problem,
             }
         })
         .collect();
-    if !dry_run {
+    if kept.is_some() {
         context.machine.save_repo(&context.repo).map_err(text)?;
     }
     Ok(rows)

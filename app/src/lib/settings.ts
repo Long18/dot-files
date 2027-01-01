@@ -21,6 +21,8 @@ export interface Settings {
   /** How solid the window is, from 0 to 100. */
   opacity: number;
   motion: boolean;
+  /** How a diff is laid out. A narrow window always uses one column. */
+  diffView: "split" | "unified";
   /** Look for a new version when the app opens. */
   checkOnStart: boolean;
   /** Compare the links again when the window comes back to the front. */
@@ -34,6 +36,7 @@ export const DEFAULTS: Settings = {
   blur: "strong",
   opacity: 78,
   motion: true,
+  diffView: "split",
   checkOnStart: true,
   checkOnFocus: true,
 };

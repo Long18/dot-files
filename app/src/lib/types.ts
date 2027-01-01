@@ -58,6 +58,34 @@ export interface Start {
 
 export type Looking = { kind: "found"; repo: string } | { kind: "at"; folders: number; now: string };
 
+export interface DiffLine {
+  number: number;
+  /** `strong` marks the words that differ inside a line that is mostly the same. */
+  parts: { text: string; strong: boolean }[];
+}
+
+export type DiffBlock =
+  | { kind: "same"; lines: DiffLine[] }
+  | { kind: "change"; index: number; old: DiffLine[]; new: DiffLine[]; /** A line of yours may hold a key. */ secret: boolean };
+
+export interface FileDiff {
+  /** Inside the linked folder, or empty for a single file. */
+  path: string;
+  added: number;
+  removed: number;
+  blocks: DiffBlock[];
+  /** Why there is no line by line view. */
+  note: string | null;
+  keepable: boolean;
+  print: string;
+}
+
+/** Changes that stay as they are here. They are written into the repo. */
+export interface Kept {
+  id: string;
+  files: { path: string; print: string; mine: number[]; both: number[] }[];
+}
+
 export interface Change {
   id: string;
   name: string;
@@ -67,8 +95,8 @@ export interface Change {
   backup: string | null;
   /** The earlier file that `undo` would put back. */
   previous: string | null;
-  /** Lines only your file has, or the settings a merge adds. */
-  details: string[];
+  /** Every file that reads differently afterwards. For an applied link, since your earlier file. */
+  files: FileDiff[];
   problem: string | null;
 }
 

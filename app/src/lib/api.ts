@@ -1,7 +1,7 @@
 // The only bridge to Rust. In a plain browser (development, tests) an in-memory demo answers instead.
 
 import type { Mode } from "./settings";
-import type { Change, Looking, Overview, Packages, Start } from "./types";
+import type { Change, Kept, Looking, Overview, Packages, Start } from "./types";
 
 export interface Api {
   overview(): Promise<Overview>;
@@ -15,7 +15,7 @@ export interface Api {
   /** Makes a repo with copies of these configs, and uses it. */
   createRepo(path: string, targets: string[]): Promise<void>;
   preview(ids: string[]): Promise<Change[]>;
-  apply(ids: string[]): Promise<Change[]>;
+  apply(ids: string[], kept: Kept[]): Promise<Change[]>;
   /** Puts back the file that was there before the newest apply. */
   undo(id: string): Promise<void>;
   /** Gets the newest commits of the repo. */
@@ -59,7 +59,7 @@ async function connect(): Promise<Api> {
     stopSearch: () => invoke("stop_search"),
     createRepo: (path, targets) => invoke("create_repo", { path, targets }),
     preview: (ids) => invoke("preview", { ids }),
-    apply: (ids) => invoke("apply", { ids }),
+    apply: (ids, kept) => invoke("apply", { ids, kept }),
     undo: (id) => invoke("undo", { file: id }),
     pull: () => invoke("pull"),
     reveal: (id) => invoke("reveal", { file: id ?? null }),

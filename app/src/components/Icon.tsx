@@ -1,5 +1,8 @@
 import codex from "@lobehub/icons-static-svg/icons/codex.svg?raw";
 import {
+  mdiChevronDown,
+  mdiChevronRight,
+  mdiChevronUp,
   mdiClose,
   mdiConsole,
   mdiFileCogOutline,
@@ -38,6 +41,9 @@ const PATHS = {
   box: mdiPackageVariantClosed,
   sliders: mdiTune,
   close: mdiClose,
+  up: mdiChevronUp,
+  down: mdiChevronDown,
+  right: mdiChevronRight,
   file: mdiFileCogOutline,
   folder: mdiFolderOutline,
   terminal: mdiConsole,

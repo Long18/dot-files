@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { getApi } from "./api";
-import type { Change, LinkRow, Overview, Packages, Start } from "./types";
+import type { Change, Kept, LinkRow, Overview, Packages, Start } from "./types";
 
 /** The first run, or a new look later on. */
 export interface Setup extends Start {
@@ -43,7 +43,7 @@ interface State {
   createRepo(targets: string[]): Promise<void>;
   openPreview(ids: string[]): Promise<void>;
   closePreview(): void;
-  applyPreview(): Promise<void>;
+  applyPreview(kept?: Kept[]): Promise<void>;
   /** Puts the earlier file back where a link is now. */
   undo(id: string): Promise<void>;
   /** Gets the newest commits of the repo. */
@@ -164,10 +164,10 @@ export const useStore = create<State>()((set, get) => {
     openPreview: (ids) =>
       run("Preparing the preview", async () => ({ preview: await (await getApi()).preview(ids) })),
     closePreview: () => set({ preview: null }),
-    applyPreview: () =>
+    applyPreview: (kept = []) =>
       run("Applying", async () => {
         const ids = (get().preview ?? []).filter((c) => !c.problem).map((c) => c.id);
-        const failed = (await (await getApi()).apply(ids)).filter((c) => c.problem);
+        const failed = (await (await getApi()).apply(ids, kept)).filter((c) => c.problem);
         const done = ids.length - failed.length;
         if (done) get().say(`Applied ${done}`);
         return {
