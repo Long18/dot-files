@@ -59,12 +59,25 @@ jobs:
           cargo test --workspace
 
       - name: Apply to an empty home, then check
+        timeout-minutes: 5
         run: |
           export DOTFILES_HOME="$RUNNER_TEMP/home"
           mkdir -p "$DOTFILES_HOME"
           cargo run -q -p dot-cli -- apply
           cargo run -q -p dot-cli -- check
           cargo run -q -p dot-cli -- packages || echo "no package manager on this runner"
+      - name: Scoop package check finishes
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $scoopHome = Join-Path $env:RUNNER_TEMP 'scoop-home'
+          New-Item -ItemType Directory -Force "$scoopHome\scoop\shims", "$scoopHome\scoop\apps\git" | Out-Null
+          Set-Content "$scoopHome\scoop\shims\scoop.cmd" "@echo off"
+          $env:DOTFILES_HOME = $scoopHome
+          $env:DOTFILES = $PWD
+          cargo run -q -p dot-cli -- packages
+          if ($LASTEXITCODE -ne 0) { throw "packages failed" }
       - name: Shell config loads
         if: runner.os != 'Windows'
         run: zsh -n shell/zshrc

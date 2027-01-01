@@ -135,10 +135,12 @@ fn known(manager: Manager, program: &Path, id: &str, machine: &Machine) -> bool 
             .parent()
             .and_then(Path::parent)
             .is_some_and(|prefix| {
-                prefix.join("opt").join(short).exists()
-                    || prefix.join("Caskroom").join(short).exists()
+                present(&prefix.join("opt").join(short))
+                    || present(&prefix.join("Caskroom").join(short))
             }),
-        Manager::Scoop => machine.expand("~/scoop/apps").join(short).exists(),
+        Manager::Scoop => scoop_roots(machine)
+            .iter()
+            .any(|root| present(&root.join("apps").join(short))),
         Manager::Apt => Command::new("dpkg-query")
             .args(["-W", "-f=${db:Status-Abbrev}", id])
             .output()
@@ -150,10 +152,44 @@ fn known(manager: Manager, program: &Path, id: &str, machine: &Machine) -> bool 
     }
 }
 
+/// Folders Scoop uses. A custom install sets `SCOOP`; a global one lives under ProgramData.
+fn scoop_roots(machine: &Machine) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let mut push = |path: PathBuf| {
+        if !roots.contains(&path) {
+            roots.push(path);
+        }
+    };
+    if machine.os == Os::Windows
+        && let Some(path) = std::env::var_os("SCOOP")
+    {
+        push(path.into());
+    }
+    push(machine.expand("~/scoop"));
+    if machine.os == Os::Windows {
+        if let Some(path) = std::env::var_os("SCOOP_GLOBAL") {
+            push(path.into());
+        } else if let Some(path) = std::env::var_os("ProgramData") {
+            push(PathBuf::from(path).join("scoop"));
+        }
+    }
+    roots
+}
+
 /// Apps opened from the Dock or Start menu get a short PATH, so the usual folders are added.
 pub(crate) fn find_program(machine: &Machine, name: &str) -> Option<PathBuf> {
+    let mut folders = Vec::new();
+    // Local Scoop folders first. A Start menu app often misses them on PATH, and a dead
+    // network entry later on PATH must not hide them.
+    if machine.os == Os::Windows {
+        folders.extend(
+            scoop_roots(machine)
+                .into_iter()
+                .map(|root| root.join("shims")),
+        );
+    }
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut folders: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    folders.extend(std::env::split_paths(&path));
     folders.extend(
         [
             "~/.local/bin",
@@ -172,7 +208,102 @@ pub(crate) fn find_program(machine: &Machine, name: &str) -> Option<PathBuf> {
     folders
         .iter()
         .flat_map(|f| names.iter().map(move |n| f.join(n)))
-        .find(|p| p.is_file())
+        .find(|p| program_file(p))
+}
+
+/// A folder Scoop created, or a Homebrew prefix entry.
+fn present(path: &Path) -> bool {
+    reachable(path)
+        && on_disk(path, |p| {
+            #[cfg(windows)]
+            {
+                p.symlink_metadata().is_ok()
+            }
+            #[cfg(not(windows))]
+            {
+                p.exists()
+            }
+        })
+}
+
+/// Something that can be run. Windows looks at the file itself: `is_file` opens it, and
+/// that open never returns for a disconnected network path or some Store aliases.
+fn program_file(path: &Path) -> bool {
+    reachable(path)
+        && on_disk(path, |p| {
+            #[cfg(windows)]
+            {
+                std::fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir())
+            }
+            #[cfg(not(windows))]
+            {
+                p.is_file()
+            }
+        })
+}
+
+/// Windows can block for a long time on a path that is not a ready local disk.
+fn reachable(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        windows_ready(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        true
+    }
+}
+
+fn on_disk(path: &Path, check: fn(&Path) -> bool) -> bool {
+    #[cfg(windows)]
+    {
+        let path = path.to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(check(&path));
+        });
+        // A probe that does not answer is treated as missing, so the list still appears.
+        rx.recv_timeout(std::time::Duration::from_millis(400))
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        check(path)
+    }
+}
+
+/// Skip paths that make `CreateFile` wait on the network. `GetDriveType` answers without that.
+#[cfg(windows)]
+fn windows_ready(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(text.as_ref());
+    if text.starts_with(r"\\") || text.starts_with("//") {
+        return false;
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        return local_disk(bytes[0].to_ascii_uppercase());
+    }
+    true
+}
+
+#[cfg(windows)]
+fn local_disk(letter: u8) -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        safe fn GetLogicalDrives() -> u32;
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    const DRIVE_FIXED: u32 = 3;
+    const DRIVE_RAMDISK: u32 = 6;
+    let bit = 1 << (letter - b'A');
+    if GetLogicalDrives() & bit == 0 {
+        return false;
+    }
+    let root: Vec<u16> = [letter as u16, b':' as u16, b'\\' as u16, 0].into();
+    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+    kind == DRIVE_FIXED || kind == DRIVE_RAMDISK
 }
 
 #[cfg(test)]
@@ -197,5 +328,36 @@ mod tests {
             Elevate::Pkexec,
         );
         assert_eq!(args(&apt), ["pkexec", "apt-get", "install", "-y", "fzf"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_scoop_from_the_home_folder_without_stalling() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        std::fs::create_dir_all(home.join("scoop/shims")).unwrap();
+        std::fs::write(home.join("scoop/shims/scoop.cmd"), "").unwrap();
+        std::fs::create_dir_all(home.join("scoop/apps/git")).unwrap();
+        let machine = Machine {
+            home: home.to_path_buf(),
+            os: Os::Windows,
+        };
+        let started = std::time::Instant::now();
+        let (manager, program) = detect(&machine).expect("scoop.cmd in the home folder");
+        assert_eq!(manager, Manager::Scoop);
+        let packages = [Package {
+            name: "git".into(),
+            about: "Version control".into(),
+            bin: None,
+            brew: None,
+            scoop: Some("main/git".into()),
+            apt: None,
+            pacman: None,
+        }];
+        let found = states(&packages, manager, &program, &machine);
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
+        assert_eq!(found.len(), 1);
+        assert!(found[0].installed);
+        assert!(!program_file(Path::new(r"\\server\share\git.exe")));
     }
 }
