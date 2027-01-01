@@ -140,11 +140,11 @@ It looks for a new version when it opens and every four hours after that, and as
 ## Release a version
 
 ```bash
-git tag v0.2.0
+git tag -a v0.2.0 -m "What is new"
 git push origin v0.2.0
 ```
 
-The tag is the version. GitHub Actions builds and signs the app for all three systems and publishes it once every build has passed. Installed apps then offer the update.
+The tag is the version, and its message is what people see before they update. GitHub Actions builds and signs the app for all three systems and publishes it once every build has passed. Installed apps then offer the update.
 
 If you fork this, make your own key with `npx tauri signer generate`, put the public half in `app/src-tauri/tauri.conf.json`, and save the private half as the `TAURI_SIGNING_PRIVATE_KEY` secret.
 

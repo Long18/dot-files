@@ -1,8 +1,8 @@
 name: Release
 
 # Push a tag and the app updates itself:
-#   git tag v0.2.0 && git push origin v0.2.0
-# The tag is the version. Nothing else needs a bump.
+#   git tag -a v0.2.0 -m "What is new" && git push origin v0.2.0
+# The tag is the version, and its message is what the app shows before it updates.
 
 on:
   push:
@@ -54,6 +54,18 @@ jobs:
             config.bundle.createUpdaterArtifacts = true;
             fs.writeFileSync(file, JSON.stringify(config, null, 2));
           '
+      - name: Use the tag's message as the notes
+        id: notes
+        shell: bash
+        run: |
+          # The checkout only keeps the commit, not the message.
+          git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          end="end-$RANDOM$RANDOM"
+          {
+            echo "body<<$end"
+            git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME"
+            echo "$end"
+          } >> "$GITHUB_OUTPUT"
       - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -63,6 +75,7 @@ jobs:
           projectPath: app
           tagName: ${{ github.ref_name }}
           releaseName: Dotfiles ${{ github.ref_name }}
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           generateReleaseNotes: true
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
