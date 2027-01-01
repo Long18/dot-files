@@ -76,8 +76,11 @@ jobs:
           Set-Content "$scoopHome\scoop\shims\scoop.cmd" "@echo off"
           $env:DOTFILES_HOME = $scoopHome
           $env:DOTFILES = $PWD
+          $env:PATH = "\\no-such-server\share;Q:\missing-tools;$env:PATH"
+          $started = Get-Date
           cargo run -q -p dot-cli -- packages
           if ($LASTEXITCODE -ne 0) { throw "packages failed" }
+          if (((Get-Date) - $started).TotalSeconds -gt 20) { throw "packages check stalled" }
       - name: Shell config loads
         if: runner.os != 'Windows'
         run: zsh -n shell/zshrc

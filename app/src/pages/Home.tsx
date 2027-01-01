@@ -15,7 +15,7 @@ import { COMPUTER, statusText } from "../lib/words";
 const SHOWN = 3;
 
 export function Home({ overview, onOpen }: { overview: Overview; onOpen: (page: PageId) => void }) {
-  const { packages, busy, installing } = useStore();
+  const { packages, packagesFailed, busy, installing } = useStore();
   const { openPreview, install, load, loadPackages } = useStore.getState();
   const { version, state } = useUpdates();
   const { check } = useUpdates.getState();
@@ -84,7 +84,7 @@ export function Home({ overview, onOpen }: { overview: Overview; onOpen: (page: 
             <button type="button" className="meter-button" aria-label="Open Packages" onClick={() => onOpen("packages")}>
               <Meter label="Packages installed" done={items.length - missing.length} total={items.length} />
             </button>
-            <p className="quiet">{!packages ? "Checking" : !packages.manager ? "No package manager" : missing.length ? `${missing.length} missing` : "All installed"}</p>
+            <p className="quiet">{!packages ? (packagesFailed && !busy ? "Can't read the list" : "Checking") : !packages.manager ? "No package manager" : missing.length ? `${missing.length} missing` : "All installed"}</p>
             {missing.length > 0 ? (
               <Button working={installing.length > 0} blocked={blocked} onClick={() => void install(missing.map((p) => p.name))}>
                 Install all

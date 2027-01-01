@@ -412,8 +412,9 @@ pub async fn allow_links() -> CmdResult<()> {
 #[tauri::command]
 pub async fn packages() -> CmdResult<Packages> {
     background(|| {
+        note("step", "Checking packages");
         let context = Context::open()?;
-        Ok(match pkg::detect(&context.machine) {
+        let found = match pkg::detect(&context.machine) {
             None => Packages {
                 manager: None,
                 items: Vec::new(),
@@ -427,7 +428,12 @@ pub async fn packages() -> CmdResult<Packages> {
                     &context.machine,
                 ),
             },
-        })
+        };
+        note(
+            "step",
+            &format!("Packages checked: {} listed", found.items.len()),
+        );
+        Ok(found)
     })
     .await
 }

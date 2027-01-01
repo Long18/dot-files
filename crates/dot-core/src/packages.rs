@@ -3,8 +3,12 @@
 use crate::manifest::Package;
 use crate::{Machine, Os};
 use serde::Serialize;
+#[cfg(windows)]
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(windows)]
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -44,9 +48,10 @@ pub fn detect(machine: &Machine) -> Option<(Manager, PathBuf)> {
             (Manager::Brew, "brew"),
         ],
     };
+    let mut lookup = Lookup::new(machine);
     candidates
         .iter()
-        .find_map(|(m, program)| Some((*m, find_program(machine, program)?)))
+        .find_map(|(m, program)| Some((*m, lookup.find(program)?)))
 }
 
 /// Packages this manager can install, in manifest order.
@@ -56,6 +61,7 @@ pub fn states(
     program: &Path,
     machine: &Machine,
 ) -> Vec<PackageState> {
+    let mut lookup = Lookup::new(machine);
     packages
         .iter()
         .filter_map(|p| {
@@ -65,7 +71,7 @@ pub fn states(
                 about: p.about.clone(),
                 command: typed(manager, id),
                 installed: known(manager, program, id, machine)
-                    || find_program(machine, p.bin.as_deref().unwrap_or(&p.name)).is_some(),
+                    || lookup.find(p.bin.as_deref().unwrap_or(&p.name)).is_some(),
             })
         })
         .collect()
@@ -178,37 +184,93 @@ fn scoop_roots(machine: &Machine) -> Vec<PathBuf> {
 
 /// Apps opened from the Dock or Start menu get a short PATH, so the usual folders are added.
 pub(crate) fn find_program(machine: &Machine, name: &str) -> Option<PathBuf> {
-    let mut folders = Vec::new();
-    // Local Scoop folders first. A Start menu app often misses them on PATH, and a dead
-    // network entry later on PATH must not hide them.
-    if machine.os == Os::Windows {
+    Lookup::new(machine).find(name)
+}
+
+/// Folders and, on Windows, the names inside them. One check reads each folder once.
+struct Lookup<'a> {
+    machine: &'a Machine,
+    folders: Vec<PathBuf>,
+    #[cfg(windows)]
+    listings: HashMap<PathBuf, Option<HashSet<String>>>,
+}
+
+impl<'a> Lookup<'a> {
+    fn new(machine: &'a Machine) -> Self {
+        let mut folders = Vec::new();
+        // Local Scoop folders first. A Start menu app often misses them on PATH, and a dead
+        // network entry later on PATH must not hide them.
+        if machine.os == Os::Windows {
+            folders.extend(
+                scoop_roots(machine)
+                    .into_iter()
+                    .map(|root| root.join("shims")),
+            );
+        }
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        folders.extend(std::env::split_paths(&path));
         folders.extend(
-            scoop_roots(machine)
-                .into_iter()
-                .map(|root| root.join("shims")),
+            [
+                "~/.local/bin",
+                "~/scoop/shims",
+                "/opt/homebrew/bin",
+                "/usr/local/bin",
+                "/home/linuxbrew/.linuxbrew/bin",
+            ]
+            .map(|p| machine.expand(p)),
         );
+        Self {
+            machine,
+            folders,
+            #[cfg(windows)]
+            listings: HashMap::new(),
+        }
     }
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    folders.extend(std::env::split_paths(&path));
-    folders.extend(
-        [
-            "~/.local/bin",
-            "~/scoop/shims",
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            "/home/linuxbrew/.linuxbrew/bin",
-        ]
-        .map(|p| machine.expand(p)),
-    );
-    let names = if machine.os == Os::Windows && !name.contains('.') {
-        vec![format!("{name}.exe"), format!("{name}.cmd")]
-    } else {
-        vec![name.to_string()]
-    };
-    folders
-        .iter()
-        .flat_map(|f| names.iter().map(move |n| f.join(n)))
-        .find(|p| program_file(p))
+
+    fn find(&mut self, name: &str) -> Option<PathBuf> {
+        let names = if self.machine.os == Os::Windows && !name.contains('.') {
+            vec![format!("{name}.exe"), format!("{name}.cmd")]
+        } else {
+            vec![name.to_string()]
+        };
+        #[cfg(windows)]
+        {
+            for i in 0..self.folders.len() {
+                let folder = self.folders[i].clone();
+                let Some(listing) = self.listing(&folder) else {
+                    continue;
+                };
+                if let Some(found) = names
+                    .iter()
+                    .find(|n| listing.contains(&n.to_ascii_lowercase()))
+                {
+                    return Some(folder.join(found));
+                }
+            }
+            None
+        }
+        #[cfg(not(windows))]
+        {
+            self.folders
+                .iter()
+                .flat_map(|folder| names.iter().map(move |n| folder.join(n)))
+                .find(|path| program_file(path))
+        }
+    }
+
+    #[cfg(windows)]
+    fn listing(&mut self, folder: &Path) -> Option<&HashSet<String>> {
+        if !self.listings.contains_key(folder) {
+            let folder_buf = folder.to_path_buf();
+            let listed = if reachable(folder) {
+                timed(move || read_names(&folder_buf)).flatten()
+            } else {
+                None
+            };
+            self.listings.insert(folder.to_path_buf(), listed);
+        }
+        self.listings.get(folder).and_then(Option::as_ref)
+    }
 }
 
 /// A folder Scoop created, or a Homebrew prefix entry.
@@ -228,6 +290,7 @@ fn present(path: &Path) -> bool {
 
 /// Something that can be run. Windows looks at the file itself: `is_file` opens it, and
 /// that open never returns for a disconnected network path or some Store aliases.
+#[cfg(any(test, not(windows)))]
 fn program_file(path: &Path) -> bool {
     reachable(path)
         && on_disk(path, |p| {
@@ -243,6 +306,8 @@ fn program_file(path: &Path) -> bool {
 }
 
 /// Windows can block for a long time on a path that is not a ready local disk.
+/// `GetDriveType` itself can wait minutes on a mapped drive that is gone, so the answer
+/// is cached and a letter that does not reply is left alone.
 fn reachable(path: &Path) -> bool {
     #[cfg(windows)]
     {
@@ -259,13 +324,7 @@ fn on_disk(path: &Path, check: fn(&Path) -> bool) -> bool {
     #[cfg(windows)]
     {
         let path = path.to_path_buf();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(check(&path));
-        });
-        // A probe that does not answer is treated as missing, so the list still appears.
-        rx.recv_timeout(std::time::Duration::from_millis(400))
-            .unwrap_or(false)
+        timed(move || check(&path)).unwrap_or(false)
     }
     #[cfg(not(windows))]
     {
@@ -273,7 +332,57 @@ fn on_disk(path: &Path, check: fn(&Path) -> bool) -> bool {
     }
 }
 
-/// Skip paths that make `CreateFile` wait on the network. `GetDriveType` answers without that.
+/// Runs `work` on its own thread. A call that does not answer is treated as missing.
+#[cfg(windows)]
+fn timed<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    rx.recv_timeout(std::time::Duration::from_millis(400)).ok()
+}
+
+#[cfg(windows)]
+fn read_names(folder: &Path) -> Option<HashSet<String>> {
+    let mut names = HashSet::new();
+    for entry in std::fs::read_dir(folder).ok()?.flatten() {
+        names.insert(entry.file_name().to_string_lossy().to_ascii_lowercase());
+    }
+    Some(names)
+}
+
+/// What each drive letter answered. A letter is asked once.
+#[cfg(windows)]
+fn drives() -> &'static Mutex<HashMap<u8, bool>> {
+    static DRIVES: OnceLock<Mutex<HashMap<u8, bool>>> = OnceLock::new();
+    DRIVES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(windows)]
+fn drive_letter(path: &Path) -> Option<u8> {
+    let text = path.to_string_lossy();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(text.as_ref());
+    let bytes = text.as_bytes();
+    (bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic())
+        .then(|| bytes[0].to_ascii_uppercase())
+}
+
+#[cfg(windows)]
+fn drive_ready(letter: u8) -> bool {
+    if let Ok(cache) = drives().lock()
+        && let Some(&ready) = cache.get(&letter)
+    {
+        return ready;
+    }
+    // A mapped drive that is gone can keep GetDriveType waiting for minutes.
+    let ready = timed(move || local_disk(letter)).unwrap_or(false);
+    if let Ok(mut cache) = drives().lock() {
+        cache.insert(letter, ready);
+    }
+    ready
+}
+
+/// Skip paths that make `CreateFile` wait on the network.
 #[cfg(windows)]
 fn windows_ready(path: &Path) -> bool {
     let text = path.to_string_lossy();
@@ -281,11 +390,10 @@ fn windows_ready(path: &Path) -> bool {
     if text.starts_with(r"\\") || text.starts_with("//") {
         return false;
     }
-    let bytes = text.as_bytes();
-    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
-        return local_disk(bytes[0].to_ascii_uppercase());
+    match drive_letter(path) {
+        Some(letter) => drive_ready(letter),
+        None => true,
     }
-    true
 }
 
 #[cfg(windows)]
@@ -359,5 +467,20 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert!(found[0].installed);
         assert!(!program_file(Path::new(r"\\server\share\git.exe")));
+        let missing = std::time::Instant::now();
+        assert!(!program_file(Path::new(r"Q:\missing-tools\git.exe")));
+        assert!(missing.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_probe_that_does_not_answer_is_given_up() {
+        let started = std::time::Instant::now();
+        let answered = on_disk(Path::new(r"Q:\missing-tools"), |_| {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            true
+        });
+        assert!(!answered);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 }
