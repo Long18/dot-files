@@ -113,3 +113,21 @@ export interface Packages {
   manager: string | null;
   items: PackageRow[];
 }
+
+/** An issue that is written but not sent. */
+export interface Report {
+  title: string;
+  problem: string | null;
+  facts: string[];
+  log: string;
+  /** The same problem has the same one on every computer. */
+  print: string;
+  /** Who it is sent as. `null` when only a browser can send it. */
+  account: string | null;
+}
+
+export interface Sent {
+  url: string;
+  /** It was reported before, so nothing new was sent. */
+  known: boolean;
+}

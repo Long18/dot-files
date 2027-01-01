@@ -1,7 +1,7 @@
 // The only bridge to Rust. In a plain browser (development, tests) an in-memory demo answers instead.
 
 import type { Mode } from "./settings";
-import type { Change, Kept, Looking, Overview, Packages, Start } from "./types";
+import type { Change, Kept, Looking, Overview, Packages, Report, Sent, Start } from "./types";
 
 export interface Api {
   overview(): Promise<Overview>;
@@ -29,6 +29,16 @@ export interface Api {
   installPackages(names: string[]): Promise<string>;
   /** Colours the window's own buttons, and blurs what is behind the window. */
   setWindowLook(mode: Mode, blur: boolean): Promise<void>;
+  /** Adds a step or a problem to the log file. */
+  log(kind: string, text: string): Promise<void>;
+  showLog(): Promise<void>;
+  /** What took the app down last time. Answers once. */
+  lastCrash(): Promise<string | null>;
+  draftReport(problem: string | null): Promise<Report>;
+  sendReport(title: string, body: string, print: string, again: boolean): Promise<Sent>;
+  /** Opens GitHub with the issue filled in. `true` when it was cut to fit. */
+  openReport(title: string, body: string): Promise<boolean>;
+  openIssue(url: string): Promise<void>;
   /** The running version. */
   version(): Promise<string>;
   /** The newer release, or `null` when this is the newest. */
@@ -74,6 +84,13 @@ async function connect(): Promise<Api> {
       if (blur) await window.setEffects({ effects: [Effect.UnderWindowBackground, Effect.Acrylic], state: EffectState.Active });
       else await window.clearEffects();
     },
+    log: (kind, text) => invoke("log", { kind, text }),
+    showLog: () => invoke("show_log"),
+    lastCrash: () => invoke("last_crash"),
+    draftReport: (problem) => invoke("draft_report", { problem }),
+    sendReport: (title, body, print, again) => invoke("send_report", { title, body, print, again }),
+    openReport: (title, body) => invoke("open_report", { title, body }),
+    openIssue: (url) => invoke("open_issue", { url }),
     version: async () => (await import("@tauri-apps/api/app")).getVersion(),
     async checkUpdate() {
       const { check } = await import("@tauri-apps/plugin-updater");

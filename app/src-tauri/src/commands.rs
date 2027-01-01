@@ -5,6 +5,7 @@ use dot_core::links::{self, Status};
 use dot_core::manifest::{Item, Kind, Manifest};
 use dot_core::packages::{self as pkg, Elevate, Manager, PackageState};
 use dot_core::repo;
+use dot_core::report::{self, Draft, GitHub, Sent};
 use dot_core::scan::{self, Event};
 use dot_core::system::{self, System};
 use dot_core::{Machine, Os, find_repo};
@@ -134,13 +135,26 @@ fn id(item: &Item) -> String {
     item.target.display().to_string()
 }
 
+/// Adds to the log file.
+pub fn note(kind: &str, text: &str) {
+    if let Ok(machine) = Machine::current() {
+        report::log(&machine, kind, text);
+    }
+}
+
 /// File work and package managers would freeze the window on the main thread.
 async fn background<T: Send + 'static>(
     work: impl FnOnce() -> CmdResult<T> + Send + 'static,
 ) -> CmdResult<T> {
-    tauri::async_runtime::spawn_blocking(work)
+    let done = tauri::async_runtime::spawn_blocking(work)
         .await
-        .map_err(text)?
+        .map_err(text)
+        .flatten();
+    // Every command goes through here, so nothing that fails is missed.
+    if let Err(problem) = &done {
+        note("error", problem);
+    }
+    done
 }
 
 #[tauri::command]
@@ -317,7 +331,19 @@ fn change(ids: &[String], kept: Option<&[Kept]>) -> CmdResult<Vec<ChangeRow>> {
                 }
             };
             let result = result.and_then(|change| Ok((change, files?)));
-            let problem = result.as_ref().err().map(text);
+            // Most messages name the file already. The others get it in front.
+            let name = short(&item.target, &context.machine);
+            let problem = result.as_ref().err().map(|e| {
+                let problem = text(e).replace(&item.target.display().to_string(), &name);
+                if problem.contains(&name) {
+                    problem
+                } else {
+                    format!("{name}: {problem}")
+                }
+            });
+            if let (Some(problem), Some(_)) = (&problem, kept) {
+                note("error", problem);
+            }
             let (done, files) = result.ok().unzip();
             ChangeRow {
                 id: id(item),
@@ -350,26 +376,31 @@ pub async fn reveal(file: Option<String>) -> CmdResult<()> {
             None => context.repo.clone(),
             Some(wanted) => context.item(&wanted)?.target,
         };
-        let mut command = match context.machine.os {
-            Os::Macos => {
-                let mut c = Command::new("open");
-                c.arg("-R").arg(&path);
-                c
-            }
-            Os::Windows => {
-                let mut c = Command::new("explorer");
-                c.arg("/select,").arg(&path);
-                c
-            }
-            Os::Linux => {
-                let mut c = Command::new("xdg-open");
-                c.arg(path.parent().unwrap_or(&path));
-                c
-            }
-        };
-        command.spawn().map(|_| ()).map_err(text)
+        show(&path, context.machine.os)
     })
     .await
+}
+
+/// Shows a file in the system's file manager.
+fn show(path: &Path, os: Os) -> CmdResult<()> {
+    let mut command = match os {
+        Os::Macos => {
+            let mut c = Command::new("open");
+            c.arg("-R").arg(path);
+            c
+        }
+        Os::Windows => {
+            let mut c = Command::new("explorer");
+            c.arg("/select,").arg(path);
+            c
+        }
+        Os::Linux => {
+            let mut c = Command::new("xdg-open");
+            c.arg(path.parent().unwrap_or(path));
+            c
+        }
+    };
+    command.spawn().map(|_| ()).map_err(text)
 }
 
 /// Gets the permission to make links. Windows shows its own question.
@@ -423,4 +454,123 @@ pub async fn install_packages(names: Vec<String>) -> CmdResult<String> {
         }
     })
     .await
+}
+
+/// Steps and problems the window knows about.
+#[tauri::command]
+pub async fn log(kind: String, text: String) -> CmdResult<()> {
+    background(move || {
+        note(&kind, &text);
+        Ok(())
+    })
+    .await
+}
+
+/// What took the app down last time, once.
+#[tauri::command]
+pub async fn last_crash() -> CmdResult<Option<String>> {
+    background(|| Ok(report::last_crash(&Machine::current().map_err(text)?))).await
+}
+
+#[tauri::command]
+pub async fn show_log() -> CmdResult<()> {
+    background(|| {
+        let machine = Machine::current().map_err(text)?;
+        let file = report::log_file(&machine);
+        if !file.exists() {
+            note("step", "Opened the log");
+        }
+        show(&file, machine.os)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct Report {
+    #[serde(flatten)]
+    draft: Draft,
+    /// Who it is sent as. `null` when there is no signed-in `gh`, and a browser does the sending.
+    account: Option<String>,
+}
+
+#[tauri::command]
+pub async fn draft_report(app: tauri::AppHandle, problem: Option<String>) -> CmdResult<Report> {
+    let version = app.package_info().version.to_string();
+    background(move || {
+        let machine = Machine::current().map_err(text)?;
+        Ok(Report {
+            draft: report::draft(&machine, &version, problem.as_deref()),
+            account: GitHub::find(&machine).map(|g| g.account),
+        })
+    })
+    .await
+}
+
+/// Sends with `gh`. What a person typed is cleaned too, before it becomes public.
+#[tauri::command]
+pub async fn send_report(
+    title: String,
+    body: String,
+    print: String,
+    again: bool,
+) -> CmdResult<Sent> {
+    background(move || {
+        let machine = Machine::current().map_err(text)?;
+        let github = GitHub::find(&machine).ok_or("the GitHub command is not signed in")?;
+        let (title, body) = (
+            report::clean(&machine, &title),
+            report::clean(&machine, &body),
+        );
+        github.send(&title, &body, &print, again).map_err(text)
+    })
+    .await
+}
+
+/// Opens GitHub with the issue filled in. True when it was too long and had to be cut.
+#[tauri::command]
+pub async fn open_report(title: String, body: String) -> CmdResult<bool> {
+    background(move || {
+        let machine = Machine::current().map_err(text)?;
+        // Windows refuses addresses past about 2,000 characters.
+        let max = if machine.os == Os::Windows {
+            2_000
+        } else {
+            7_000
+        };
+        let (title, body) = (
+            report::clean(&machine, &title),
+            report::clean(&machine, &body),
+        );
+        let (url, cut) = report::issue_page(&title, &body, max);
+        browse(&url, machine.os)?;
+        Ok(cut)
+    })
+    .await
+}
+
+/// Opens an issue that was sent or found.
+#[tauri::command]
+pub async fn open_issue(url: String) -> CmdResult<()> {
+    background(move || {
+        // The address comes back from the window, so it has to be what it claims to be.
+        if !url.starts_with("https://github.com/") {
+            return Err("that is not a GitHub address".into());
+        }
+        browse(&url, Os::current())
+    })
+    .await
+}
+
+fn browse(url: &str, os: Os) -> CmdResult<()> {
+    let (program, args): (_, &[&str]) = match os {
+        Os::Macos => ("open", &[]),
+        Os::Windows => ("rundll32", &["url.dll,FileProtocolHandler"]),
+        Os::Linux => ("xdg-open", &[]),
+    };
+    Command::new(program)
+        .args(args)
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(text)
 }

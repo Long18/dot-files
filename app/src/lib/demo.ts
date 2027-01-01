@@ -85,7 +85,7 @@ const SYSTEMS: Record<System["os"], System> = {
 
 const MANAGERS: Record<System["os"], string> = { macos: "brew", windows: "scoop", linux: "apt" };
 
-/** `?setup=found` and `?setup=new` show the first run. */
+/** `?setup=found` and `?setup=new` show the first run, `?fail=1` and `?crash=1` show problems. */
 const asks = (name: string) => ("location" in globalThis ? new URLSearchParams(location.search).get(name) : null);
 
 /** Open the browser preview with `?os=windows` or `?os=linux` to see the other systems. */
@@ -176,6 +176,7 @@ export function demoApi(wait = 0): Api {
     },
     preview: async (ids) => changes(ids),
     async apply(ids, kept) {
+      if (asks("fail")) throw new Error("could not link ~/.zshrc: permission denied (os error 13)");
       const done = changes(ids);
       if (kept.length) git = { ...git, changed: git.changed + kept.length };
       for (const c of done) if (c.backup) undoable.add(c.id);
@@ -196,6 +197,23 @@ export function demoApi(wait = 0): Api {
       system.needs = [];
     },
     setWindowLook: async () => {},
+    log: async () => {},
+    showLog: async () => {},
+    lastCrash: async () => (asks("crash") ? "panicked at src/main.rs:12: the window was gone" : null),
+    draftReport: async (problem) => ({
+      title: problem?.split("\n")[0] ?? "",
+      problem,
+      facts: ["Dotfiles 0.3.0", `${system.name}, ${system.arch}`, `Shell: ${system.shell}`],
+      log: "2027-01-01 06:29:20Z start  Dotfiles 0.3.0\n2027-01-01 06:29:24Z step   Applying\n2027-01-01 06:29:26Z error  could not read ~/.zshrc: permission denied",
+      print: "dot-5f3a91c2",
+      account: asks("account"),
+    }),
+    async sendReport(_title, _body, _print, again) {
+      await pause(wait / 2);
+      return { url: "https://github.com/Long18/dot-files/issues/12", known: asks("known") !== null && !again };
+    },
+    openReport: async () => false,
+    openIssue: async () => {},
     version: async () => "0.1.0",
     checkUpdate: async () => ({ version: "0.2.0", notes: "Themes, settings and updates from inside the app." }),
     async installUpdate(onProgress) {

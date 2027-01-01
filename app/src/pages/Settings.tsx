@@ -4,6 +4,7 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Title } from "../components/Title";
 import { BLURS, COLOURS, MODES, STYLES, useSettings } from "../lib/settings";
+import { useStore } from "../lib/store";
 import { updateText, useUpdates } from "../lib/updates";
 
 function Setting({ name, about, children }: { name: ReactNode; about?: string; children: ReactNode }) {
@@ -49,6 +50,7 @@ function Choice<T extends string>(props: { label: string; options: readonly T[];
 }
 
 export function Settings() {
+  const { startReport, showLog } = useStore.getState();
   const { style, colour, mode, blur, opacity, motion: moves, checkOnStart, checkOnFocus, set, setStyle } = useSettings();
   const { version, state, check } = useUpdates();
   return (
@@ -97,6 +99,15 @@ export function Settings() {
 
       <Card title="Links" order={3} className="list">
         <Toggle name="Check again when I come back" on={checkOnFocus} onChange={(on) => set({ checkOnFocus: on })} />
+      </Card>
+
+      <Card title="Problems" order={4} className="list">
+        <Setting name="Something not right?" about="The issue is written for you. You read it before it goes to GitHub.">
+          <Button onClick={() => void startReport(null)}>Report</Button>
+        </Setting>
+        <Setting name="Log" about="Steps and problems, kept on this computer.">
+          <Button onClick={() => void showLog()}>Show file</Button>
+        </Setting>
       </Card>
     </div>
   );

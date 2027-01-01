@@ -64,7 +64,7 @@ describe("links", () => {
     await state().load();
     await state().openPreview(["~/.zshrc"]);
     const change = state().preview![0]!;
-    vi.spyOn(await getApi(), "apply").mockResolvedValue([{ ...change, problem: "no permission" }]);
+    vi.spyOn(await getApi(), "apply").mockResolvedValue([{ ...change, problem: "~/.zshrc: no permission" }]);
     await state().applyPreview();
     expect(state().error).toBe("~/.zshrc: no permission");
   });

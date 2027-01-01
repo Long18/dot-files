@@ -1308,29 +1308,125 @@ div.pick button[data-warn="true"][aria-checked="true"] {
   font-size: var(--small);
 }
 
+/* Report */
+.report {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.report label {
+  display: grid;
+  gap: 6px;
+}
+
+.report :is(input, textarea) {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--round-inner);
+  background: var(--control);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  resize: vertical;
+  user-select: text;
+  transition: border-color var(--fast);
+}
+
+.report :is(input, textarea):hover {
+  border-color: var(--soft);
+}
+
+.report :is(input, textarea)::placeholder {
+  color: var(--soft);
+}
+
+.report .setting {
+  border: 1px solid var(--border);
+  border-radius: var(--round-inner);
+}
+
+.report section {
+  border: 1px solid var(--border);
+  border-radius: var(--round-inner);
+  overflow: hidden;
+}
+
+.report h3 {
+  padding: 6px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+  font-size: var(--small);
+  font-weight: 600;
+}
+
+.report pre {
+  max-height: 180px;
+  padding: 10px 12px;
+  overflow-y: auto;
+  font-size: var(--small);
+  overflow-wrap: anywhere;
+  text-align: left;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+.report-problem {
+  color: var(--danger);
+  font-size: var(--small);
+  white-space: pre-wrap;
+}
+
+.small {
+  font-size: var(--small);
+}
+
 /* Messages */
+/* Stays in sight, wherever the page is scrolled to. */
 .error {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
-  align-items: start;
+  align-items: center;
   gap: 12px;
   width: min(var(--column), 100%);
   margin: 0 auto 12px;
   padding: 10px 10px 10px 14px;
   border-radius: var(--round);
-  background: color-mix(in oklch, var(--danger) 18%, transparent);
+  background: color-mix(in oklch, var(--danger) 22%, var(--sheet));
 }
 
-.error pre {
+.error :is(pre, p) {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   max-height: 30vh;
   overflow-y: auto;
 }
 
-.error button {
+.error > button:not(.button) {
   display: grid;
-  padding: 2px;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
+  border-radius: var(--round-inner);
   background: none;
+  transition: background var(--fast);
+}
+
+.error > button:not(.button):hover {
+  background: var(--hover);
+}
+
+.error > button:not(.button):active {
+  opacity: 0.6;
 }
 
 .empty {

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { getApi } from "./api";
-import type { Change, Kept, LinkRow, Overview, Packages, Start } from "./types";
+import type { Change, Kept, LinkRow, Overview, Packages, Report, Start } from "./types";
 
 /** The first run, or a new look later on. */
 export interface Setup extends Start {
@@ -29,6 +29,10 @@ interface State {
   /** What is running, in words. */
   busy: string | null;
   error: string | null;
+  /** The app went down last time, and nobody was told yet. */
+  crash: string | null;
+  /** The issue being written. */
+  report: Report | null;
   /** The last thing the package manager printed. */
   output: string | null;
 
@@ -56,6 +60,12 @@ interface State {
   copy(text: string): Promise<void>;
   say(note: string): void;
   dismissError(): void;
+  /** Writes an issue, about a problem or an empty one. */
+  startReport(problem: string | null): Promise<void>;
+  closeReport(): void;
+  lookForCrash(): Promise<void>;
+  dismissCrash(): void;
+  showLog(): Promise<void>;
 }
 
 export const needsWork = (link: LinkRow) => link.status !== null && link.status !== "ok";
@@ -69,6 +79,8 @@ export const useStore = create<State>()((set, get) => {
   async function run(label: string, action: () => Promise<Partial<State>>) {
     if (get().busy) return;
     set({ busy: label, error: null });
+    // What led up to a problem is worth as much as the problem.
+    void getApi().then((api) => api.log("step", label));
     try {
       set(await action());
     } catch (e) {
@@ -105,6 +117,8 @@ export const useStore = create<State>()((set, get) => {
     note: null,
     busy: null,
     error: null,
+    crash: null,
+    report: null,
     output: null,
 
     load: () =>
@@ -173,7 +187,7 @@ export const useStore = create<State>()((set, get) => {
         return {
           preview: null,
           overview: await overview(),
-          error: failed.length ? failed.map((c) => `${c.target}: ${c.problem}`).join("\n") : null,
+          error: failed.length ? failed.map((c) => c.problem).join("\n") : null,
         };
       }),
     undo: (id) =>
@@ -219,5 +233,10 @@ export const useStore = create<State>()((set, get) => {
       fading = setTimeout(() => set({ note: null }), 2200);
     },
     dismissError: () => set({ error: null }),
+    startReport: (problem) => ask(async () => set({ report: await (await getApi()).draftReport(problem), error: null, crash: null })),
+    closeReport: () => set({ report: null }),
+    lookForCrash: () => ask(async () => set({ crash: await (await getApi()).lastCrash() })),
+    dismissCrash: () => set({ crash: null }),
+    showLog: () => ask(async () => (await getApi()).showLog()),
   };
 });

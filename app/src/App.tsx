@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useState } from "react";
 import { Button } from "./components/Button";
+import { ReportDialog } from "./components/ReportDialog";
 import { ReviewDialog } from "./components/ReviewDialog";
 import { Dock, type PageId, PAGES } from "./components/Dock";
 import { Icon } from "./components/Icon";
@@ -16,13 +17,14 @@ import { Setup } from "./pages/Setup";
 
 export function App() {
   const [page, setPage] = useState<PageId>("home");
-  const { overview, packages, loadFailed, packagesFailed, setup, preview, busy, error, note } = useStore();
-  const { load, loadPackages, scan, dismissError } = useStore.getState();
+  const { overview, packages, loadFailed, packagesFailed, setup, preview, report, busy, error, crash, note } = useStore();
+  const { load, loadPackages, scan, dismissError, startReport, lookForCrash, dismissCrash } = useStore.getState();
   const animations = useSettings((s) => s.motion);
   const updateReady = useUpdates((s) => s.state.step === "available" || s.state.step === "stuck");
 
   useEffect(() => {
     void load();
+    void lookForCrash();
     const unfollow = followUpdates(() => useSettings.getState().checkOnStart);
     const onFocus = () => {
       if (useSettings.getState().checkOnFocus && !useStore.getState().preview) void useStore.getState().refresh();
@@ -41,7 +43,7 @@ export function App() {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("keydown", onKey);
     };
-  }, [load]);
+  }, [load, lookForCrash]);
 
   const repo = overview?.repo ?? null;
   useEffect(() => {
@@ -68,7 +70,21 @@ export function App() {
         {error && (
           <div className="error" role="alert">
             <pre>{error}</pre>
+            <Button small onClick={() => void startReport(error)}>
+              Report
+            </Button>
             <button type="button" aria-label="Dismiss" onClick={dismissError}>
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+        )}
+        {crash && !error && (
+          <div className="error" role="alert">
+            <p>The app closed by itself last time. Your files are not affected.</p>
+            <Button small onClick={() => void startReport(crash)}>
+              Report
+            </Button>
+            <button type="button" aria-label="Dismiss" onClick={dismissCrash}>
               <Icon name="close" size={18} />
             </button>
           </div>
@@ -124,9 +140,10 @@ export function App() {
       <p className="visually-hidden" role="status">
         {busy ?? ""}
       </p>
-      {preview && <ReviewDialog changes={preview} />}
+      {preview && !report && <ReviewDialog changes={preview} />}
+      {report && <ReportDialog report={report} />}
       {/* One question at a time, and never in the middle of an install. */}
-      {!preview && !setup && !busy && <UpdateDialog />}
+      {!preview && !report && !setup && !busy && <UpdateDialog />}
     </MotionConfig>
   );
 }

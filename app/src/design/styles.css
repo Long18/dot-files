@@ -30,7 +30,9 @@
 
   /* Code is case sensitive, and so are paths. */
   code,
-  pre {
+  pre,
+  input,
+  textarea {
     letter-spacing: normal;
     text-transform: none;
   }
