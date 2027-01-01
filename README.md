@@ -11,7 +11,9 @@ My shell, editor and coding-agent configs, with a small Rust app that puts them 
 
 ![Home, with the system, links, packages and app version](docs/screenshots/home.png)
 
-It links the configs from this repo into your home folder, so editing a file here changes it everywhere it is used. Before it touches anything it shows what will change, and a file you already have is kept next to the new one as `.old`.
+It links the configs from this repo into your home folder, so editing a file here changes it everywhere it is used. Before it touches anything it shows what will change line by line, and a file you already have is kept next to the new one as `.old`.
+
+![A config now and after apply, side by side, with a choice for every change](docs/screenshots/review.png)
 
 ## Screenshots
 
@@ -105,6 +107,7 @@ Two things stay out of the repo, in `~/.config/dotfiles/`:
 | `dot system` | Shows the system, shell and package manager, and what is missing |
 | `dot status` | Compares this computer with the repo |
 | `dot check` | The same, but exits with 1 when something differs |
+| `dot diff [file]` | Shows what `dot apply` would change inside the files |
 | `dot apply [--dry-run]` | Links and merges everything |
 | `dot undo <file>` | Puts back the file that was there before `dot apply` |
 | `dot packages [--install]` | Lists packages, or installs the missing ones |
@@ -132,6 +135,16 @@ Those settings are merged, not linked. Claude Code writes to the same file, so y
 ## The app
 
 Three styles (Modern, Space, TUI), five colours, light and dark. Blur and opacity are settings, and opacity goes down to 0. Blur needs macOS or Windows.
+
+**The review** opens before anything is applied. It shows every file now and after, side by side or in one column, and marks the words that changed. For each change you pick a side:
+
+| Choice | What you get |
+| --- | --- |
+| Repo | The repo's lines. Yours stay in the `.old` file |
+| Mine | Your lines, and not the repo's |
+| Both | The repo's lines, then yours |
+
+Your file becomes a link to the repo, so **Mine** and **Both** write your lines into the repo. They show up as a change to commit. A line that looks like a password or key gets a warning first. Alt+Down and Alt+Up go from change to change.
 
 **Links** shows what is waiting and what is applied. Open an applied link to put your earlier file back. The repo is there too: what you changed on this computer, and a button that gets the newest commits.
 
