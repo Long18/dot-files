@@ -5,8 +5,8 @@ use clap::{Parser, Subcommand};
 use dot_core::links::{self, Status};
 use dot_core::manifest::Manifest;
 use dot_core::packages::{self, Elevate};
-use dot_core::{Machine, find_repo, hooks, seed, system, unity};
-use std::io::Read;
+use dot_core::{Machine, find_repo, hooks, scan, seed, system, unity};
+use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -26,6 +26,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Find your dotfiles, or make new ones from the configs here. Asks before each step
+    Setup,
     /// Show what this computer is, and what it needs before the first apply
     System,
     /// Show how this machine compares with the repo
@@ -99,6 +101,7 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<ExitCode> {
     let here = std::env::current_dir()?;
     match cli.command {
+        Cmd::Setup => setup(),
         Cmd::System => {
             show_system()?;
             Ok(ExitCode::SUCCESS)
@@ -130,6 +133,56 @@ fn open(repo: Option<PathBuf>) -> Result<(PathBuf, Manifest, Machine)> {
     };
     let manifest = Manifest::load(&repo)?;
     Ok((repo, manifest, machine))
+}
+
+fn setup() -> Result<ExitCode> {
+    if !std::io::stdin().is_terminal() {
+        bail!("setup asks questions, so it needs a terminal");
+    }
+    let machine = Machine::current()?;
+    println!("Looking for your dotfiles");
+    let found = scan::scan(&machine);
+    for repo in found.repos {
+        if ask(&format!("Found {}. Is this yours?", repo.display()))? {
+            return preview_and_apply(repo);
+        }
+    }
+    println!("No dotfiles to use.");
+    let (keep, secret): (Vec<_>, Vec<_>) = found.configs.into_iter().partition(|c| !c.secret);
+    for config in &keep {
+        println!("{:<9} {}", "copy", config.target);
+    }
+    for config in &secret {
+        println!("{:<9} {}  looks like it holds a key", "skip", config.target);
+    }
+    let path = found.new_repo;
+    if !ask(&format!("Create {} from these?", path.display()))? {
+        return Ok(ExitCode::SUCCESS);
+    }
+    let targets: Vec<String> = keep.iter().map(|c| c.target.to_string()).collect();
+    scan::create(&machine, &path, &targets)?;
+    println!("{:<9} {}", "created", path.display());
+    preview_and_apply(path)
+}
+
+fn preview_and_apply(repo: PathBuf) -> Result<ExitCode> {
+    Machine::current()?.save_repo(&repo)?;
+    // Problems are printed line by line, and the question below still makes sense.
+    apply(Some(repo.clone()), true).map(drop)?;
+    if ask("Apply this?")? {
+        apply(Some(repo), false)
+    } else {
+        Ok(ExitCode::SUCCESS)
+    }
+}
+
+/// Only a clear yes counts.
+fn ask(question: &str) -> Result<bool> {
+    print!("{question} [y/N] ");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
 }
 
 fn show_system() -> Result<()> {

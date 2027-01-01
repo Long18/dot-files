@@ -106,7 +106,7 @@ impl Manifest {
     }
 }
 
-fn target_for(targets: &BTreeMap<String, String>, os: Os) -> Option<&str> {
+pub(crate) fn target_for(targets: &BTreeMap<String, String>, os: Os) -> Option<&str> {
     let keys: &[&str] = match os {
         Os::Macos => &["macos", "unix", "all"],
         Os::Linux => &["linux", "unix", "all"],
