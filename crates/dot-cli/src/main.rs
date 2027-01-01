@@ -33,6 +33,8 @@ enum Cmd {
     Setup,
     /// Show what this computer is, and what it needs before the first apply
     System,
+    /// Let Windows make links without being an administrator. Asks for permission once
+    AllowLinks,
     /// Show how this machine compares with the repo
     Status,
     /// Like status, but exits with 1 when something does not match
@@ -117,6 +119,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Setup => setup(),
         Cmd::System => {
             show_system()?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::AllowLinks => {
+            system::allow_links()?;
+            println!("Links are allowed");
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Status => show(cli.repo).map(|_| ExitCode::SUCCESS),
@@ -231,8 +238,8 @@ fn show_system() -> Result<()> {
                     "needs", ""
                 )
             }
-            system::Need::DeveloperMode => println!(
-                "{:<9} Developer Mode. Turn it on in Settings > System > For developers",
+            system::Need::Links => println!(
+                "{:<9} Permission to make links. Run: dot allow-links",
                 "needs"
             ),
         }
@@ -252,6 +259,17 @@ fn show(repo: Option<PathBuf>) -> Result<bool> {
 }
 
 fn apply(repo: Option<PathBuf>, dry_run: bool) -> Result<ExitCode> {
+    // Asked before anything changes, so it is all or nothing.
+    if !dry_run && !system::links_allowed() {
+        if !std::io::stdin().is_terminal()
+            || !ask("Windows needs your permission to make links. Ask it now?")?
+        {
+            bail!(
+                "Windows does not allow links yet. Run `dot allow-links` first. Nothing was changed"
+            );
+        }
+        system::allow_links()?;
+    }
     let (repo, manifest, machine) = open(repo)?;
     let mut failed = false;
     for item in manifest.items(&repo, &machine)? {

@@ -207,9 +207,7 @@ fn symlink(source: &Path, target: &Path) -> Result<()> {
     };
     match made {
         Err(e) if e.raw_os_error() == Some(PRIVILEGE_NOT_HELD) => {
-            bail!(
-                "Windows does not allow links yet. Turn on Developer Mode in Settings, then try again"
-            )
+            bail!("Windows does not allow links yet")
         }
         other => Ok(other?),
     }

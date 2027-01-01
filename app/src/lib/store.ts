@@ -52,7 +52,7 @@ interface State {
   install(names: string[]): Promise<void>;
   /** Shows a linked file in the file manager, or the repo. */
   reveal(id?: string): Promise<void>;
-  openDeveloperSettings(): Promise<void>;
+  allowLinks(): Promise<void>;
   copy(text: string): Promise<void>;
   say(note: string): void;
   dismissError(): void;
@@ -202,7 +202,12 @@ export const useStore = create<State>()((set, get) => {
         return { output, packages: await api.packages() };
       }),
     reveal: (id) => ask(async () => (await getApi()).reveal(id)),
-    openDeveloperSettings: () => ask(async () => (await getApi()).openDeveloperSettings()),
+    allowLinks: () =>
+      run("Waiting for Windows", async () => {
+        await (await getApi()).allowLinks();
+        get().say("Links are allowed");
+        return { overview: await overview() };
+      }),
     copy: (text) =>
       ask(async () => {
         await navigator.clipboard.writeText(text);

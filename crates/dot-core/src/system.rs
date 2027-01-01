@@ -1,8 +1,11 @@
 //! What kind of computer this is, and what it still needs before the configs can be applied.
 
 use crate::{Machine, Os, packages};
+use anyhow::{Context, Result, bail};
 use serde::Serialize;
+use std::path::PathBuf;
 use std::process::Command;
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct System {
@@ -27,8 +30,8 @@ pub enum Need {
         name: &'static str,
         command: &'static str,
     },
-    /// Windows refuses to create links without it.
-    DeveloperMode,
+    /// Windows lets only administrators make links until Developer Mode is on.
+    Links,
 }
 
 const HOMEBREW: Need = Need::Manager {
@@ -58,8 +61,8 @@ pub fn detect(machine: &Machine) -> System {
         }
     };
     let mut needs = Vec::new();
-    if machine.os == Os::Windows && !developer_mode() {
-        needs.push(Need::DeveloperMode);
+    if !links_allowed() {
+        needs.push(Need::Links);
     }
     if packages::detect(machine).is_none() {
         needs.push(if machine.os == Os::Windows {
@@ -106,17 +109,86 @@ fn shell(os: Os) -> Option<String> {
     path.rsplit('/').next().map(str::to_string)
 }
 
-fn developer_mode() -> bool {
-    output(
-        "reg",
-        &[
-            "query",
-            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock",
-            "/v",
-            "AllowDevelopmentWithoutDevLicense",
-        ],
-    )
-    .is_some_and(|text| text.contains("0x1"))
+/// Tries it, because that is the only sure answer: administrators may always, and a company can
+/// decide differently from what the registry says.
+#[cfg(windows)]
+pub fn links_allowed() -> bool {
+    const PRIVILEGE_NOT_HELD: i32 = 1314;
+    let name = format!("dotfiles-link-test-{}", std::process::id());
+    let home = Machine::current().ok().map(|m| m.home);
+    for folder in [Some(std::env::temp_dir()), home].into_iter().flatten() {
+        let link = folder.join(&name);
+        let made = std::os::windows::fs::symlink_file("nowhere", &link);
+        let _ = std::fs::remove_file(&link);
+        match made {
+            Ok(()) => return true,
+            Err(e) if e.raw_os_error() == Some(PRIVILEGE_NOT_HELD) => return false,
+            // This folder can't be written to, which says nothing about links.
+            Err(_) => {}
+        }
+    }
+    true
+}
+
+#[cfg(not(windows))]
+pub fn links_allowed() -> bool {
+    true
+}
+
+/// Turns Developer Mode on. Windows asks for permission in its own window.
+pub fn allow_links() -> Result<()> {
+    if links_allowed() {
+        return Ok(());
+    }
+    turn_on_developer_mode()?;
+    if !links_allowed() {
+        bail!(
+            "Windows still does not allow links. Say Yes when it asks, or turn on Developer Mode in Settings > System > For developers. On a work computer your IT team may have to do it"
+        );
+    }
+    Ok(())
+}
+
+fn turn_on_developer_mode() -> Result<()> {
+    let script = r#"$p = Start-Process "$env:SystemRoot\System32\reg.exe" -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList 'add', 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock', '/v', 'AllowDevelopmentWithoutDevLicense', '/t', 'REG_DWORD', '/d', '1', '/f'; exit $p.ExitCode"#;
+    hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script]))
+        .output()
+        .context("could not start PowerShell")?;
+    Ok(())
+}
+
+/// Where Documents really is. OneDrive often moves it, and PowerShell follows.
+pub(crate) fn documents() -> Option<PathBuf> {
+    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let text = output(
+                "reg",
+                &[
+                    "query",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+                    "/v",
+                    "Personal",
+                ],
+            )?;
+            documents_in(&text, |name| std::env::var(name).ok())
+        })
+        .clone()
+}
+
+/// `    Personal    REG_EXPAND_SZ    %USERPROFILE%\OneDrive\Documents`
+fn documents_in(text: &str, variable: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let (_, value) = text.split_once("_SZ")?;
+    let mut path = String::new();
+    // Every second piece is the name of a variable.
+    for (i, piece) in value.lines().next()?.trim().split('%').enumerate() {
+        path += &if i % 2 == 0 {
+            piece.to_string()
+        } else {
+            variable(piece)?
+        };
+    }
+    (!path.is_empty()).then(|| PathBuf::from(path))
 }
 
 /// `Microsoft Windows [Version 10.0.26100.1]`. Windows 11 still calls itself 10 and starts at build 22000.
@@ -171,6 +243,20 @@ mod tests {
     }
 
     #[test]
+    fn follows_documents_into_onedrive() {
+        let text = "\r\nHKEY_CURRENT_USER\\Software\r\n    Personal    REG_EXPAND_SZ    %USERPROFILE%\\OneDrive - Work\\Documents\r\n\r\n";
+        let home = |name: &str| (name == "USERPROFILE").then(|| r"C:\Users\me".to_string());
+        assert_eq!(
+            documents_in(text, home),
+            Some(PathBuf::from(r"C:\Users\me\OneDrive - Work\Documents"))
+        );
+        let plain = r"    Personal    REG_SZ    D:\Docs";
+        assert_eq!(documents_in(plain, home), Some(PathBuf::from(r"D:\Docs")));
+        assert_eq!(documents_in("ERROR: not found", home), None);
+        assert_eq!(documents_in(text, |_| None), None);
+    }
+
+    #[test]
     fn reads_the_computer_running_the_tests() {
         let system = detect(&Machine::current().unwrap());
         let expected = match system.os {
@@ -180,5 +266,25 @@ mod tests {
         };
         assert!(system.name.starts_with(expected), "{}", system.name);
         assert_eq!(system.distro.is_some(), system.os == Os::Linux);
+    }
+
+    /// Changes a setting of the computer, so only where nobody minds. The runner is an
+    /// administrator, and there Windows says yes without a window.
+    #[test]
+    #[cfg(windows)]
+    fn turns_developer_mode_on() {
+        if std::env::var_os("CI").is_none() {
+            return;
+        }
+        let key = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock";
+        let name = "AllowDevelopmentWithoutDevLicense";
+        output(
+            "reg",
+            &["add", key, "/v", name, "/t", "REG_DWORD", "/d", "0", "/f"],
+        )
+        .unwrap();
+        turn_on_developer_mode().unwrap();
+        let now = output("reg", &["query", key, "/v", name]).unwrap();
+        assert!(now.contains("0x1"), "{now}");
     }
 }

@@ -33,7 +33,7 @@ export function systemText({ os, arch, wsl, shell }: System): string {
 }
 
 export function needText(need: Need): string {
-  return need.kind === "manager" ? `Needs ${need.name}. Paste the command in a terminal.` : "Turn on Developer Mode to allow links.";
+  return need.kind === "manager" ? `Needs ${need.name}. Paste the command in a terminal.` : "Windows asks once before links can be made.";
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

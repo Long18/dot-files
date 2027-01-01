@@ -20,7 +20,7 @@ fn main() {
             commands::preview,
             commands::apply,
             commands::reveal,
-            commands::open_developer_settings,
+            commands::allow_links,
             commands::packages,
             commands::install_packages,
         ])

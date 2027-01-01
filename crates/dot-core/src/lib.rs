@@ -57,8 +57,17 @@ impl Machine {
 
     /// Turns `~/.zshrc` into a real path.
     pub fn expand(&self, path: &str) -> PathBuf {
+        let under = |base: PathBuf, rest: &str| rest.split('/').fold(base, |p, s| p.join(s));
+        // Only for the real home. A temporary one has its own Documents.
+        if self.os == Os::Windows
+            && let Some(rest) = path.strip_prefix("~/Documents/")
+            && std::env::home_dir().as_ref() == Some(&self.home)
+            && let Some(documents) = system::documents()
+        {
+            return under(documents, rest);
+        }
         match path.strip_prefix("~/") {
-            Some(rest) => rest.split('/').fold(self.home.clone(), |p, s| p.join(s)),
+            Some(rest) => under(self.home.clone(), rest),
             None => PathBuf::from(path),
         }
     }

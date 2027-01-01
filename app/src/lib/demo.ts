@@ -79,7 +79,7 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 const SYSTEMS: Record<System["os"], System> = {
   macos: { os: "macos", name: "macOS 26.1", distro: null, wsl: false, arch: "aarch64", shell: "zsh", needs: [] },
-  windows: { os: "windows", name: "Windows 11", distro: null, wsl: false, arch: "x86_64", shell: "PowerShell", needs: [{ kind: "developerMode" }] },
+  windows: { os: "windows", name: "Windows 11", distro: null, wsl: false, arch: "x86_64", shell: "PowerShell", needs: [{ kind: "links" }] },
   linux: { os: "linux", name: "Ubuntu 24.04", distro: "ubuntu", wsl: true, arch: "x86_64", shell: "zsh", needs: [] },
 };
 
@@ -95,7 +95,7 @@ function sampleSystem(): System {
 
 /** `wait` slows installs down so the browser preview shows their progress. */
 export function demoApi(wait = 0): Api {
-  const system = sampleSystem();
+  const system = { ...sampleSystem() };
   let stopped = false;
   let repo = asks("setup") ? null : "~/dot-files";
   const links = [
@@ -191,7 +191,10 @@ export function demoApi(wait = 0): Api {
       git = { ...git, behind: 0 };
     },
     reveal: async () => {},
-    openDeveloperSettings: async () => {},
+    async allowLinks() {
+      await pause(wait / 2);
+      system.needs = [];
+    },
     setWindowLook: async () => {},
     version: async () => "0.1.0",
     checkUpdate: async () => ({ version: "0.2.0", notes: "Themes, settings and updates from inside the app." }),

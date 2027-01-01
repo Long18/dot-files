@@ -17,7 +17,7 @@ export interface LinkRow {
 }
 
 /** Something to do by hand once, before the rest works. */
-export type Need = { kind: "manager"; name: string; command: string } | { kind: "developerMode" };
+export type Need = { kind: "manager"; name: string; command: string } | { kind: "links" };
 
 export interface System {
   os: "macos" | "linux" | "windows";

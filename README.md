@@ -73,9 +73,9 @@ What is different on each system:
 | --- | --- | --- | --- |
 | Packages from | Homebrew | Scoop | apt, pacman or Homebrew |
 | Shell config | zsh | PowerShell 7, and cmd through Clink | zsh |
-| Do this first | Install Homebrew | Install Scoop, turn on Developer Mode | |
+| Do this first | Install Homebrew | Install Scoop | |
 
-Windows only allows links with Developer Mode on. Without it, `dot apply` says so and leaves your files alone. It does not copy instead, because copies drift apart without anyone noticing.
+Windows lets only administrators make links until Developer Mode is on. The app asks Windows for that the first time you apply: say Yes once, and it stays on. In the terminal, `dot allow-links` does the same. If you say No, nothing changes. It does not copy instead, because copies drift apart without anyone noticing.
 
 For Linux inside Windows, run `wsl --install` in PowerShell, then follow the Linux steps in there.
 
@@ -105,6 +105,7 @@ Two things stay out of the repo, in `~/.config/dotfiles/`:
 | --- | --- |
 | `dot setup` | Finds your dotfiles or makes new ones, and asks before each step |
 | `dot system` | Shows the system, shell and package manager, and what is missing |
+| `dot allow-links` | Windows only: gets permission to make links, once |
 | `dot status` | Compares this computer with the repo |
 | `dot check` | The same, but exits with 1 when something differs |
 | `dot diff [file]` | Shows what `dot apply` would change inside the files |

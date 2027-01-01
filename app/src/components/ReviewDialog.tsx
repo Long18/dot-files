@@ -39,6 +39,7 @@ const startsOpen = (change: Change, all: Change[]) => all.length === 1 || change
 /** What apply will change, file by file, with a choice for every change. */
 export function ReviewDialog({ changes }: { changes: Change[] }) {
   const busy = useStore((s) => s.busy);
+  const asksWindows = useStore((s) => s.overview?.system.needs.some((n) => n.kind === "links") ?? false);
   const { closePreview, applyPreview, reveal, undo } = useStore.getState();
   const { diffView, set } = useSettings();
   const canSplit = useWide();
@@ -177,6 +178,7 @@ export function ReviewDialog({ changes }: { changes: Change[] }) {
             })}
           </ul>
 
+          {ready > 0 && asksWindows && <p className="saved">Windows asks for permission first. Say Yes, and it does not ask again.</p>}
           {saved > 0 && (
             <p className="saved" role="status">
               {saved === 1 ? "1 change" : `${saved} changes`} will be written into the repo, so other computers get {saved === 1 ? "it" : "them"} too.

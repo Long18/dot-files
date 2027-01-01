@@ -74,6 +74,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           . ./shell/profile.ps1
+      - name: Apply without being an administrator
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./.github/scripts/plain-user.ps1
       - name: Build the app
         working-directory: app
         run: npx tauri build --no-bundle

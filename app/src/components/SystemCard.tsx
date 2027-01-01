@@ -8,7 +8,8 @@ import { Icon } from "./Icon";
 
 /** What this computer is, and the one thing to do by hand before the rest works. */
 export function SystemCard({ system, manager, order }: { system: System; manager: string | null; order: number }) {
-  const { copy, openDeveloperSettings } = useStore.getState();
+  const busy = useStore((s) => s.busy);
+  const { copy, allowLinks } = useStore.getState();
   const need = system.needs[0];
   const about = systemText(system);
 
@@ -22,9 +23,9 @@ export function SystemCard({ system, manager, order }: { system: System; manager
       {!need && (
         <Button onClick={() => void copy([system.name, about, manager].filter(Boolean).join(", "))}>Copy details</Button>
       )}
-      {need?.kind === "developerMode" && (
-        <Button strong onClick={() => void openDeveloperSettings()}>
-          Open Settings
+      {need?.kind === "links" && (
+        <Button strong working={busy === "Waiting for Windows"} onClick={() => void allowLinks()}>
+          Allow links
         </Button>
       )}
       {need?.kind === "manager" && (

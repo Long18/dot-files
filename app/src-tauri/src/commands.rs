@@ -293,6 +293,10 @@ pub async fn apply(ids: Vec<String>, kept: Vec<Kept>) -> CmdResult<Vec<ChangeRow
 
 /// `kept` is `None` for a look without changing anything.
 fn change(ids: &[String], kept: Option<&[Kept]>) -> CmdResult<Vec<ChangeRow>> {
+    // Before anything changes, or some files would be applied and the rest would fail one by one.
+    if kept.is_some() {
+        system::allow_links().map_err(text)?;
+    }
     let context = Context::open()?;
     let rows = context
         .items()?
@@ -368,14 +372,10 @@ pub async fn reveal(file: Option<String>) -> CmdResult<()> {
     .await
 }
 
-/// Opens the Windows page where links are allowed.
+/// Gets the permission to make links. Windows shows its own question.
 #[tauri::command]
-pub fn open_developer_settings() -> CmdResult<()> {
-    Command::new("explorer")
-        .arg("ms-settings:developers")
-        .spawn()
-        .map(|_| ())
-        .map_err(text)
+pub async fn allow_links() -> CmdResult<()> {
+    background(|| system::allow_links().map_err(text)).await
 }
 
 #[tauri::command]

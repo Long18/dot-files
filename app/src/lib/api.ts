@@ -22,8 +22,8 @@ export interface Api {
   pull(): Promise<void>;
   /** Shows a linked file in the file manager, or the repo when there is no id. */
   reveal(id?: string): Promise<void>;
-  /** Opens the Windows page where links are allowed. */
-  openDeveloperSettings(): Promise<void>;
+  /** Gets the permission to make links. Windows shows its own question. */
+  allowLinks(): Promise<void>;
   packages(): Promise<Packages>;
   /** Returns what the package manager printed. */
   installPackages(names: string[]): Promise<string>;
@@ -63,7 +63,7 @@ async function connect(): Promise<Api> {
     undo: (id) => invoke("undo", { file: id }),
     pull: () => invoke("pull"),
     reveal: (id) => invoke("reveal", { file: id ?? null }),
-    openDeveloperSettings: () => invoke("open_developer_settings"),
+    allowLinks: () => invoke("allow_links"),
     packages: () => invoke("packages"),
     installPackages: (names) => invoke("install_packages", { names }),
     async setWindowLook(mode, blur) {
