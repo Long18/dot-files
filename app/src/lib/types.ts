@@ -34,16 +34,29 @@ export interface Overview {
   system: System;
   /** `null` until a repo is chosen. */
   repo: string | null;
+  /** `null` when the folder is not a Git repo. */
+  git: GitState | null;
   links: LinkRow[];
 }
 
-/** What the first run found on this computer. */
-export interface Scan {
-  repos: string[];
+export interface GitState {
+  branch: string | null;
+  /** Files changed and not committed. */
+  changed: number;
+  ahead: number;
+  behind: number;
+  /** There is a server to get changes from. */
+  remote: boolean;
+}
+
+/** What a new repo could start from. */
+export interface Start {
   configs: { name: string; target: string; /** A line looks like a password or key. */ secret: boolean }[];
-  /** Where a new repo would go. */
+  /** Where it would go. */
   newRepo: string;
 }
+
+export type Looking = { kind: "found"; repo: string } | { kind: "at"; folders: number; now: string };
 
 export interface Change {
   id: string;
@@ -52,6 +65,8 @@ export interface Change {
   merged: boolean;
   status: Status;
   backup: string | null;
+  /** The earlier file that `undo` would put back. */
+  previous: string | null;
   /** Lines only your file has, or the settings a merge adds. */
   details: string[];
   problem: string | null;

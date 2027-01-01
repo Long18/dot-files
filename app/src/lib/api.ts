@@ -1,19 +1,25 @@
 // The only bridge to Rust. In a plain browser (development, tests) an in-memory demo answers instead.
 
 import type { Mode } from "./settings";
-import type { Change, Overview, Packages, Scan } from "./types";
+import type { Change, Looking, Overview, Packages, Start } from "./types";
 
 export interface Api {
   overview(): Promise<Overview>;
   /** Opens the folder picker. `false` when it was closed without a choice. */
   chooseRepo(): Promise<boolean>;
   useRepo(path: string): Promise<void>;
-  /** Looks for a dotfiles repo, and for configs a new one could start from. */
-  scan(): Promise<Scan>;
+  start(): Promise<Start>;
+  /** Looks through every local drive. Ends when it is done or stopped. */
+  search(on: (event: Looking) => void): Promise<void>;
+  stopSearch(): Promise<void>;
   /** Makes a repo with copies of these configs, and uses it. */
   createRepo(path: string, targets: string[]): Promise<void>;
   preview(ids: string[]): Promise<Change[]>;
   apply(ids: string[]): Promise<Change[]>;
+  /** Puts back the file that was there before the newest apply. */
+  undo(id: string): Promise<void>;
+  /** Gets the newest commits of the repo. */
+  pull(): Promise<void>;
   /** Shows a linked file in the file manager, or the repo when there is no id. */
   reveal(id?: string): Promise<void>;
   /** Opens the Windows page where links are allowed. */
@@ -33,7 +39,7 @@ export interface Api {
 
 async function connect(): Promise<Api> {
   if (!("__TAURI_INTERNALS__" in globalThis)) return (await import("./demo")).demoApi(import.meta.env.MODE === "test" ? 0 : 1600);
-  const { invoke } = await import("@tauri-apps/api/core");
+  const { Channel, invoke } = await import("@tauri-apps/api/core");
   return {
     overview: () => invoke("overview"),
     async chooseRepo() {
@@ -44,10 +50,18 @@ async function connect(): Promise<Api> {
       return true;
     },
     useRepo: (path) => invoke("set_repo", { path }),
-    scan: () => invoke("scan_home"),
+    start: () => invoke("start"),
+    search(on) {
+      const events = new Channel<Looking>();
+      events.onmessage = on;
+      return invoke("search", { events });
+    },
+    stopSearch: () => invoke("stop_search"),
     createRepo: (path, targets) => invoke("create_repo", { path, targets }),
     preview: (ids) => invoke("preview", { ids }),
     apply: (ids) => invoke("apply", { ids }),
+    undo: (id) => invoke("undo", { file: id }),
+    pull: () => invoke("pull"),
     reveal: (id) => invoke("reveal", { file: id ?? null }),
     openDeveloperSettings: () => invoke("open_developer_settings"),
     packages: () => invoke("packages"),

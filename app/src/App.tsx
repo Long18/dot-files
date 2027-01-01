@@ -4,9 +4,10 @@ import { Button } from "./components/Button";
 import { ChangeDialog } from "./components/ChangeDialog";
 import { Dock, type PageId, PAGES } from "./components/Dock";
 import { Icon } from "./components/Icon";
+import { UpdateDialog } from "./components/UpdateDialog";
 import { useSettings } from "./lib/settings";
 import { needsWork, useStore } from "./lib/store";
-import { useUpdates } from "./lib/updates";
+import { followUpdates, useUpdates } from "./lib/updates";
 import { Home } from "./pages/Home";
 import { Links } from "./pages/Links";
 import { Packages } from "./pages/Packages";
@@ -15,27 +16,28 @@ import { Setup } from "./pages/Setup";
 
 export function App() {
   const [page, setPage] = useState<PageId>("home");
-  const { overview, packages, found, preview, busy, error, note } = useStore();
-  const { load, loadPackages, scan, chooseRepo, dismissError } = useStore.getState();
+  const { overview, packages, loadFailed, packagesFailed, setup, preview, busy, error, note } = useStore();
+  const { load, loadPackages, scan, dismissError } = useStore.getState();
   const animations = useSettings((s) => s.motion);
-  const updateReady = useUpdates((s) => s.state.step === "available");
+  const updateReady = useUpdates((s) => s.state.step === "available" || s.state.step === "stuck");
 
   useEffect(() => {
     void load();
-    const { checkOnStart } = useSettings.getState();
-    void useUpdates.getState().start(checkOnStart);
+    const unfollow = followUpdates(() => useSettings.getState().checkOnStart);
     const onFocus = () => {
-      if (useSettings.getState().checkOnFocus && !useStore.getState().preview) void useStore.getState().load();
+      if (useSettings.getState().checkOnFocus && !useStore.getState().preview) void useStore.getState().refresh();
     };
     const onKey = (e: KeyboardEvent) => {
       const target = (e.metaKey || e.ctrlKey) && PAGES[Number(e.key) - 1];
-      if (!target || useStore.getState().preview) return;
+      // A question on screen gets its answer first.
+      if (!target || document.querySelector("dialog")) return;
       e.preventDefault();
       setPage(target.id);
     };
     window.addEventListener("focus", onFocus);
     window.addEventListener("keydown", onKey);
     return () => {
+      unfollow();
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("keydown", onKey);
     };
@@ -43,14 +45,14 @@ export function App() {
 
   const repo = overview?.repo ?? null;
   useEffect(() => {
-    if (repo && !packages && !busy && !error) void loadPackages();
-  }, [repo, packages, busy, error, loadPackages]);
+    if (repo && !packages && !packagesFailed && !busy) void loadPackages();
+  }, [repo, packages, packagesFailed, busy, loadPackages]);
 
-  // First run: look before asking. A failed look shows its error and the folder button.
+  // First run: look before asking.
   const lost = overview !== null && !repo;
   useEffect(() => {
-    if (lost && !found && !busy && !error) void scan();
-  }, [lost, found, busy, error, scan]);
+    if (lost && !setup) void scan();
+  }, [lost, setup, scan]);
 
   const waiting = {
     links: overview?.links.some(needsWork) ?? false,
@@ -71,31 +73,42 @@ export function App() {
             </button>
           </div>
         )}
-        {lost && !found && (
+        {!overview && loadFailed && !busy && !setup && (
           <div className="view">
             <div className="empty">
-              <h1 className="title">{error ? "Where are your dotfiles?" : "Looking for your dotfiles"}</h1>
-              <p>{error ? "Pick the folder that has dotfiles.toml in it." : "In your home folder and a few levels down."}</p>
-              {error && (
-                <Button strong onClick={() => void chooseRepo()}>
-                  Choose folder
+              <h1 className="title">Your dotfiles can't be read</h1>
+              <p>Fix what the message says, or use another folder.</p>
+              <div className="ways">
+                <Button onClick={() => void scan()}>Use another folder</Button>
+                <Button strong onClick={() => void load()}>
+                  Try again
                 </Button>
-              )}
+              </div>
             </div>
           </div>
         )}
-        {found && (
+        {setup && (
           <div className="view">
-            <Setup found={found} current={repo} />
+            <Setup setup={setup} current={repo} />
           </div>
         )}
-        {overview && repo && !found && (
+        {overview && repo && !setup && (
           <AnimatePresence mode="wait">
             <motion.div key={page} className="view" exit={{ opacity: 0, scale: 0.985 }} transition={{ duration: 0.12 }}>
               {page === "home" && <Home overview={overview} onOpen={setPage} />}
-              {page === "links" && <Links links={overview.links} />}
+              {page === "links" && <Links overview={overview} repo={repo} />}
               {page === "packages" && packages && <Packages packages={packages} />}
-              {page === "settings" && <Settings repo={repo} />}
+              {page === "packages" && !packages && (
+                <div className="empty">
+                  <h1 className="title">{packagesFailed && !busy ? "The package list can't be read" : "Checking packages"}</h1>
+                  {packagesFailed && !busy && (
+                    <Button strong onClick={() => void loadPackages()}>
+                      Try again
+                    </Button>
+                  )}
+                </div>
+              )}
+              {page === "settings" && <Settings />}
             </motion.div>
           </AnimatePresence>
         )}
@@ -107,11 +120,13 @@ export function App() {
           </motion.p>
         )}
       </AnimatePresence>
-      {repo && !found && <Dock page={page} waiting={waiting} onPick={setPage} />}
+      {repo && !setup && <Dock page={page} waiting={waiting} onPick={setPage} />}
       <p className="visually-hidden" role="status">
         {busy ?? ""}
       </p>
       {preview && <ChangeDialog changes={preview} />}
+      {/* One question at a time, and never in the middle of an install. */}
+      {!preview && !setup && !busy && <UpdateDialog />}
     </MotionConfig>
   );
 }

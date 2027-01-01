@@ -18,7 +18,7 @@ export function Home({ overview, onOpen }: { overview: Overview; onOpen: (page: 
   const { packages, busy, installing } = useStore();
   const { openPreview, install, load, loadPackages } = useStore.getState();
   const { version, state } = useUpdates();
-  const { check, install: update } = useUpdates.getState();
+  const { check } = useUpdates.getState();
   const { links } = overview;
   const waiting = links.filter(needsWork);
   const items = packages?.items ?? [];
@@ -99,15 +99,9 @@ export function Home({ overview, onOpen }: { overview: Overview; onOpen: (page: 
           <Card title="App" order={4} onOpen={() => onOpen("settings")}>
             <strong className="figure">{version || "..."}</strong>
             <p className="quiet">{updateText(state)}</p>
-            {state.step === "available" || state.step === "installing" ? (
-              <Button strong working={state.step === "installing"} onClick={() => void update()}>
-                Update
-              </Button>
-            ) : (
-              <Button working={state.step === "checking"} onClick={() => void check()}>
-                Check
-              </Button>
-            )}
+            <Button strong={state.step === "available" || state.step === "stuck"} working={state.step === "checking" || state.step === "installing"} onClick={() => void check()}>
+              {state.step === "available" || state.step === "stuck" ? "Update" : "Check"}
+            </Button>
           </Card>
         </div>
       </div>

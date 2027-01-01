@@ -1,7 +1,7 @@
 // An in-memory backend with sample data. It never touches the computer.
 
 import type { Api } from "./api";
-import type { Change, LinkRow, PackageRow, Status, System } from "./types";
+import type { Change, GitState, LinkRow, PackageRow, Status, System } from "./types";
 
 const link = (name: string, source: string, target: string, status: Status, merged = false): LinkRow => ({
   id: target,
@@ -34,6 +34,7 @@ function sampleSystem(): System {
 /** `wait` slows installs down so the browser preview shows their progress. */
 export function demoApi(wait = 0): Api {
   const system = sampleSystem();
+  let stopped = false;
   let repo = asks("setup") ? null : "~/dot-files";
   const links = [
     link("Zsh", "shell/zshrc", "~/.zshrc", "conflict"),
@@ -59,6 +60,8 @@ export function demoApi(wait = 0): Api {
     { name: "zsh-autosuggestions", about: "Suggests commands from your history", installed: false },
     { name: "zsh-syntax-highlighting", about: "Colours commands as you type", installed: false },
   ] as const).map((p) => ({ ...p, command: `${MANAGERS[system.os]} install ${p.name}` }));
+  const undoable = new Set(["~/.claude/CLAUDE.md"]);
+  let git: GitState = { branch: "main", changed: 2, ahead: 0, behind: 1, remote: true };
   const changes = (ids: string[]): Change[] =>
     links
       .filter((l) => ids.includes(l.id))
@@ -75,10 +78,11 @@ export function demoApi(wait = 0): Api {
             : merged && status === "drift"
               ? ["permissions", "hooks"]
               : [],
+        previous: status === "ok" && undoable.has(id) ? `${target}.old` : null,
         problem: null,
       }));
   return {
-    overview: async () => ({ system, repo, links: repo ? links.map((l) => ({ ...l })) : [] }),
+    overview: async () => ({ system, repo, git, links: repo ? links.map((l) => ({ ...l })) : [] }),
     async chooseRepo() {
       repo = "~/dot-files";
       return true;
@@ -86,19 +90,28 @@ export function demoApi(wait = 0): Api {
     async useRepo(path) {
       repo = path;
     },
-    async scan() {
-      await pause(wait / 2);
-      return {
-        repos: asks("setup") === "new" ? [] : ["~/dot-files", "~/Projects/dotfiles"],
-        configs: [
-          { name: "Zsh", target: "~/.zshrc", secret: false },
-          { name: "Bash", target: "~/.bashrc", secret: true },
-          { name: "Git", target: "~/.gitconfig", secret: false },
-          { name: "Neovim", target: "~/.config/nvim", secret: false },
-          { name: "Claude Code rules", target: "~/.claude/CLAUDE.md", secret: false },
-        ],
-        newRepo: "~/dotfiles",
-      };
+    start: async () => ({
+      configs: [
+        { name: "Zsh", target: "~/.zshrc", secret: false },
+        { name: "Bash", target: "~/.bashrc", secret: true },
+        { name: "Git", target: "~/.gitconfig", secret: false },
+        { name: "Neovim", target: "~/.config/nvim", secret: false },
+        { name: "Claude Code rules", target: "~/.claude/CLAUDE.md", secret: false },
+      ],
+      newRepo: "~/dotfiles",
+    }),
+    async search(on) {
+      stopped = false;
+      const repos = asks("setup") === "new" ? [] : ["~/dot-files", "~/Projects/dotfiles"];
+      for (let step = 1; step <= 20 && !stopped; step++) {
+        await pause(wait / 8);
+        on({ kind: "at", folders: step * 51_283, now: `~/Projects/app-${step}/src/components` });
+        const repo = step % 4 === 0 && repos.shift();
+        if (repo) on({ kind: "found", repo });
+      }
+    },
+    async stopSearch() {
+      stopped = true;
     },
     async createRepo(path) {
       await pause(wait / 2);
@@ -107,8 +120,17 @@ export function demoApi(wait = 0): Api {
     preview: async (ids) => changes(ids),
     async apply(ids) {
       const done = changes(ids);
+      for (const c of done) if (c.backup) undoable.add(c.id);
       for (const l of links) if (ids.includes(l.id)) l.status = "ok";
       return done;
+    },
+    async undo(id) {
+      undoable.delete(id);
+      for (const l of links) if (l.id === id) l.status = "conflict";
+    },
+    async pull() {
+      await pause(wait / 2);
+      git = { ...git, behind: 0 };
     },
     reveal: async () => {},
     openDeveloperSettings: async () => {},

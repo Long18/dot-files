@@ -53,12 +53,12 @@ export function Packages({ packages }: { packages: Found }) {
         )}
       </header>
       {missing.length > 0 && (
-        <Card title="Missing" className="list">
+        <Card title="Missing" count={missing.length} className="list">
           {rows(missing)}
         </Card>
       )}
       {installed.length > 0 && (
-        <Card title="Installed" order={1} className="list">
+        <Card title="Installed" count={installed.length} order={1} className="list">
           {rows(installed)}
         </Card>
       )}

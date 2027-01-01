@@ -58,9 +58,12 @@
   --panel: oklch(1 0 0 / 0.05);
   --control: oklch(1 0 0 / 0.08);
   --hover: oklch(1 0 0 / 0.14);
-  --rule: oklch(1 0 0 / 0.07);
+  --rule: oklch(1 0 0 / 0.1);
+  --border: oklch(1 0 0 / 0.16);
   --sheet: oklch(0.25 var(--tint) var(--hue));
   --danger: oklch(0.74 0.14 25);
+  /* Green in every colour, or an orange accent reads as a warning. */
+  --ok: oklch(0.74 0.13 152);
   --veil: oklch(0 0 0 / 0.4);
 }
 
@@ -73,9 +76,11 @@
   --panel: oklch(1 0 0 / 0.55);
   --control: oklch(0.2 0.02 var(--hue) / 0.075);
   --hover: oklch(0.2 0.02 var(--hue) / 0.14);
-  --rule: oklch(0.2 0.02 var(--hue) / 0.09);
+  --rule: oklch(0.2 0.02 var(--hue) / 0.1);
+  --border: oklch(0.2 0.02 var(--hue) / 0.18);
   --sheet: oklch(0.985 0.006 var(--hue));
   --danger: oklch(0.52 0.18 27);
+  --ok: oklch(0.56 0.13 152);
   --veil: oklch(0.2 0.02 var(--hue) / 0.25);
 }
 

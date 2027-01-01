@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 interface Props {
   title: string;
   note?: string;
+  /** How many things are in it. */
+  count?: number;
   order?: number;
   className?: string;
   /** Where the title leads. */
@@ -12,7 +14,7 @@ interface Props {
 }
 
 /** A panel that rises into place. `order` makes the panels of a page follow each other. */
-export function Card({ title, note, order = 0, className = "", onOpen, children }: Props) {
+export function Card({ title, note, count, order = 0, className = "", onOpen, children }: Props) {
   const text = note ? `${title} · ${note}` : title;
   return (
     <motion.section
@@ -29,6 +31,7 @@ export function Card({ title, note, order = 0, className = "", onOpen, children 
         ) : (
           text
         )}
+        {count !== undefined && <span className="count">{count}</span>}
       </h2>
       <div className="card-body">{children}</div>
     </motion.section>

@@ -3,12 +3,16 @@
 use dot_core::links::{self, Status};
 use dot_core::manifest::{Item, Kind, Manifest};
 use dot_core::packages::{self as pkg, Elevate, Manager, PackageState};
-use dot_core::scan;
+use dot_core::repo;
+use dot_core::scan::{self, Event};
 use dot_core::system::{self, System};
 use dot_core::{Machine, Os, find_repo};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use tauri::ipc::Channel;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -21,6 +25,7 @@ fn text(error: impl std::fmt::Display) -> String {
 pub struct Overview {
     system: System,
     repo: Option<String>,
+    git: Option<repo::State>,
     links: Vec<LinkRow>,
 }
 
@@ -46,6 +51,8 @@ pub struct ChangeRow {
     merged: bool,
     status: Status,
     backup: Option<String>,
+    /// The earlier file `undo` would put back.
+    previous: Option<String>,
     /// See `links::details`.
     details: Vec<String>,
     problem: Option<String>,
@@ -60,10 +67,16 @@ pub struct Packages {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ScanRow {
-    repos: Vec<String>,
+pub struct Start {
     configs: Vec<ConfigRow>,
     new_repo: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Looking {
+    Found { repo: String },
+    At { folders: usize, now: String },
 }
 
 #[derive(Serialize)]
@@ -93,6 +106,13 @@ impl Context {
 
     fn items(&self) -> CmdResult<Vec<Item>> {
         self.manifest.items(&self.repo, &self.machine).map_err(text)
+    }
+
+    fn item(&self, wanted: &str) -> CmdResult<Item> {
+        self.items()?
+            .into_iter()
+            .find(|item| id(item) == wanted)
+            .ok_or_else(|| "that file is not in dotfiles.toml".into())
     }
 }
 
@@ -131,6 +151,7 @@ pub async fn overview() -> CmdResult<Overview> {
             return Ok(Overview {
                 system,
                 repo: None,
+                git: None,
                 links: Vec::new(),
             });
         }
@@ -154,6 +175,7 @@ pub async fn overview() -> CmdResult<Overview> {
         Ok(Overview {
             system,
             repo: Some(short(&context.repo, &machine)),
+            git: repo::state(&context.repo),
             links,
         })
     })
@@ -170,16 +192,13 @@ pub async fn set_repo(path: String) -> CmdResult<()> {
     .await
 }
 
-/// Looks for a dotfiles repo, and for configs a new one could start from.
+/// What a new repo could start from, and where it would go.
 #[tauri::command]
-pub async fn scan_home() -> CmdResult<ScanRow> {
+pub async fn start() -> CmdResult<Start> {
     background(|| {
         let machine = Machine::current().map_err(text)?;
-        let found = scan::scan(&machine);
-        Ok(ScanRow {
-            repos: found.repos.iter().map(|p| short(p, &machine)).collect(),
-            configs: found
-                .configs
+        Ok(Start {
+            configs: scan::configs(&machine)
                 .into_iter()
                 .map(|c| ConfigRow {
                     name: c.name,
@@ -187,10 +206,59 @@ pub async fn scan_home() -> CmdResult<ScanRow> {
                     secret: c.secret,
                 })
                 .collect(),
-            new_repo: short(&found.new_repo, &machine),
+            new_repo: short(&scan::new_repo(&machine), &machine),
         })
     })
     .await
+}
+
+/// The running search. A new one stops it first, so two never run at once.
+static RUNNING: LazyLock<Mutex<Arc<AtomicBool>>> = LazyLock::new(Default::default);
+
+/// Looks through every local drive. Returns when it is done or `stop_search` was called.
+#[tauri::command]
+pub async fn search(events: Channel<Looking>) -> CmdResult<()> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let before = std::mem::replace(&mut *RUNNING.lock().map_err(text)?, stop.clone());
+    before.store(true, Ordering::Relaxed);
+    background(move || {
+        let machine = Machine::current().map_err(text)?;
+        scan::search(&machine, scan::roots(&machine), &stop, |event| {
+            // A closed window no longer listens, and that is fine.
+            let _ = events.send(match event {
+                Event::Found(path) => Looking::Found {
+                    repo: short(path, &machine),
+                },
+                Event::Looking { folders, now } => Looking::At {
+                    folders,
+                    now: short(now, &machine),
+                },
+            });
+        });
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn stop_search() -> CmdResult<()> {
+    RUNNING.lock().map_err(text)?.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Puts back the file that was there before the newest apply.
+#[tauri::command]
+pub async fn undo(file: String) -> CmdResult<()> {
+    background(move || {
+        let item = Context::open()?.item(&file)?;
+        links::undo(&item).map(|_| ()).map_err(text)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn pull() -> CmdResult<()> {
+    background(|| repo::pull(&Context::open()?.repo).map_err(text)).await
 }
 
 #[tauri::command]
@@ -223,6 +291,7 @@ fn change(ids: &[String], dry_run: bool) -> CmdResult<Vec<ChangeRow>> {
         .filter(|item| ids.contains(&id(item)))
         .map(|item| {
             let details = links::details(item);
+            let previous = links::previous(item).map(|p| short(&p, &context.machine));
             let result = links::apply(item, dry_run);
             let problem = result.as_ref().err().map(text);
             let done = result.ok();
@@ -236,6 +305,7 @@ fn change(ids: &[String], dry_run: bool) -> CmdResult<Vec<ChangeRow>> {
                     .and_then(|c| c.backup)
                     .map(|b| short(&b, &context.machine)),
                 details,
+                previous,
                 problem,
             }
         })
@@ -254,12 +324,7 @@ pub async fn reveal(file: Option<String>) -> CmdResult<()> {
         // Only paths the manifest names, never one the page made up.
         let path = match file {
             None => context.repo.clone(),
-            Some(wanted) => context
-                .items()?
-                .into_iter()
-                .find(|item| id(item) == wanted)
-                .map(|item| item.target)
-                .ok_or("that file is not in dotfiles.toml")?,
+            Some(wanted) => context.item(&wanted)?.target,
         };
         let mut command = match context.machine.os {
             Os::Macos => {

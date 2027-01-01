@@ -3,85 +3,87 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Icon } from "../components/Icon";
 import { brand } from "../lib/brands";
-import { useStore } from "../lib/store";
-import type { Scan } from "../lib/types";
+import { type Setup as Progress, useStore } from "../lib/store";
 
-/** Asks whether a repo found on this computer is the right one, or offers to make one. */
-export function Setup({ found, current }: { found: Scan; current: string | null }) {
-  const [skipped, setSkipped] = useState(0);
-  const [off, setOff] = useState(() => found.configs.filter((c) => c.secret).map((c) => c.target));
+function question({ repos, done }: Progress): string {
+  if (repos.length) return repos.length === 1 ? "Is this yours?" : "Which one is yours?";
+  return done ? "No dotfiles found" : "Looking for your dotfiles";
+}
+
+/** Two ways in: use a repo that is on this computer, or make one. */
+export function Setup({ setup, current }: { setup: Progress; current: string | null }) {
+  const [off, setOff] = useState(() => setup.configs.filter((c) => c.secret).map((c) => c.target));
   const busy = useStore((s) => s.busy);
-  const { useRepo, createRepo, chooseRepo, closeScan } = useStore.getState();
+  const { useRepo, createRepo, chooseRepo, scan, stopScan, closeSetup } = useStore.getState();
   const blocked = busy && `${busy}. One moment`;
-  const repos = found.repos.filter((r) => r !== current);
-  const repo = repos[skipped];
-  const chosen = found.configs.filter((c) => !off.includes(c.target)).map((c) => c.target);
-
-  const others = (
-    <div className="ways">
-      <button type="button" className="text-button" onClick={() => void chooseRepo()}>
-        Choose a folder
-      </button>
-      {current && (
-        <button type="button" className="text-button" onClick={closeScan}>
-          Keep {current}
-        </button>
-      )}
-    </div>
-  );
-
-  if (repo) {
-    return (
-      <div className="empty">
-        <h1 className="title">Is this yours?</h1>
-        <p>
-          Found dotfiles in <code>{repo}</code>
-        </p>
-        <div className="ways">
-          <Button blocked={blocked} onClick={() => setSkipped(skipped + 1)}>
-            No
-          </Button>
-          <Button strong working={busy === "Opening the repo"} blocked={blocked} onClick={() => void useRepo(repo)}>
-            Yes, use it
-          </Button>
-        </div>
-        <p className="quiet">You see every change before it happens.</p>
-        {others}
-      </div>
-    );
-  }
+  const chosen = setup.configs.filter((c) => !off.includes(c.target)).map((c) => c.target);
 
   return (
     <div className="column setup">
       <header className="head">
-        <h1 className="title">{repos.length || current ? "Make a new one?" : "No dotfiles yet. Make them?"}</h1>
-        <p className="quiet">
-          Creates <code>{found.newRepo}</code> with copies of what you pick.
-        </p>
-        <Button strong working={busy === "Creating the repo"} blocked={blocked} onClick={() => void createRepo(chosen)}>
-          {chosen.length ? `Create with ${chosen.length}` : "Create an empty one"}
-        </Button>
-        {others}
+        <h1 className="title">{question(setup)}</h1>
+        <div className="looking" role="status">
+          <p>
+            {setup.done ? "Looked" : "Looking"} in {setup.folders.toLocaleString("en")} folders on this computer
+          </p>
+          <code>{setup.done ? "" : setup.now}</code>
+        </div>
+        <div className="ways">
+          {setup.done ? <Button onClick={() => void scan()}>Look again</Button> : <Button onClick={stopScan}>Stop</Button>}
+          <Button blocked={blocked} onClick={() => void chooseRepo()}>
+            Choose a folder
+          </Button>
+          {current && <Button onClick={closeSetup}>Cancel</Button>}
+        </div>
       </header>
-      {found.configs.length > 0 && (
-        <Card title="On this computer" className="list">
-          {found.configs.map((c) => {
-            const on = !off.includes(c.target);
-            return (
-              <button key={c.target} type="button" role="switch" className="setting pick" aria-checked={on} onClick={() => setOff(on ? [...off, c.target] : off.filter((t) => t !== c.target))}>
-                <Icon name={brand(c.name, "file")} size={18} />
-                <span>
-                  {c.name}
-                  <small>{c.secret ? "May hold a key. Check it first" : c.target}</small>
-                </span>
-                <span className="switch">
-                  <span />
-                </span>
-              </button>
-            );
-          })}
+
+      {setup.repos.length > 0 && (
+        <Card title="Use one from this computer" count={setup.repos.length} className="list">
+          <ul>
+            {setup.repos.map((repo) => (
+              <li key={repo} className="split">
+                <div className="row">
+                  <Icon name="folder" size={18} />
+                  <span className="row-name path">{repo}</span>
+                </div>
+                {repo === current ? (
+                  <span className="row-end in-use">In use</span>
+                ) : (
+                  <Button strong small label={`Use ${repo}`} blocked={blocked} onClick={() => void useRepo(repo)}>
+                    Use it
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
         </Card>
       )}
+
+      <Card title={setup.repos.length ? "Or make a new one" : "Make a new one"} order={1} className="list">
+        <p className="lead">
+          Copies what you pick into <code>{setup.newRepo}</code>. Your files stay as they are until you apply.
+        </p>
+        {setup.configs.map((c) => {
+          const on = !off.includes(c.target);
+          return (
+            <button key={c.target} type="button" role="switch" className="setting pick" aria-checked={on} onClick={() => setOff(on ? [...off, c.target] : off.filter((t) => t !== c.target))}>
+              <Icon name={brand(c.name, "file")} size={18} />
+              <span>
+                {c.name}
+                <small>{c.secret ? "May hold a key. Check it first" : c.target}</small>
+              </span>
+              <span className="switch">
+                <span />
+              </span>
+            </button>
+          );
+        })}
+        <div className="card-foot">
+          <Button working={busy === "Creating the repo"} blocked={blocked} onClick={() => void createRepo(chosen)}>
+            {chosen.length ? `Make it with ${chosen.length}` : "Make an empty one"}
+          </Button>
+        </div>
+      </Card>
     </div>
   );
 }

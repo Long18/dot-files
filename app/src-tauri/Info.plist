@@ -6,5 +6,9 @@
   <string>To look for your dotfiles folder.</string>
   <key>NSDocumentsFolderUsageDescription</key>
   <string>To look for your dotfiles folder.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>To look for your dotfiles folder.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>To look for your dotfiles folder.</string>
 </dict>
 </plist>

@@ -27,4 +27,22 @@ describe("updates", () => {
     await updates().check();
     expect(updates().state).toEqual({ step: "failed", problem: "offline" });
   });
+
+  it("keeps the offer when installing fails", async () => {
+    await updates().check();
+    vi.spyOn(await getApi(), "installUpdate").mockRejectedValueOnce(new Error("no space"));
+    await updates().install();
+    expect(updates().state).toMatchObject({ step: "stuck", version: "0.2.0", problem: "no space" });
+    await updates().install();
+    expect(updates().state.step).toBe("installing");
+  });
+
+  it("does not ask again after Later until someone checks", async () => {
+    await updates().check(true);
+    updates().postpone();
+    await updates().check(true);
+    expect(updates().later).toBe(true);
+    await updates().check();
+    expect(updates().later).toBe(false);
+  });
 });

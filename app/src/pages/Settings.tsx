@@ -4,7 +4,6 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Title } from "../components/Title";
 import { BLURS, COLOURS, MODES, STYLES, useSettings } from "../lib/settings";
-import { useStore } from "../lib/store";
 import { updateText, useUpdates } from "../lib/updates";
 
 function Setting({ name, about, children }: { name: ReactNode; about?: string; children: ReactNode }) {
@@ -49,18 +48,16 @@ function Choice<T extends string>(props: { label: string; options: readonly T[];
   );
 }
 
-export function Settings({ repo }: { repo: string }) {
+export function Settings() {
   const { style, colour, mode, blur, opacity, motion: moves, checkOnStart, checkOnFocus, set, setStyle } = useSettings();
-  const busy = useStore((s) => s.busy);
-  const { chooseRepo, reveal, scan } = useStore.getState();
-  const { version, state, check, install } = useUpdates();
+  const { version, state, check } = useUpdates();
   return (
     <div className="column">
       <header className="head">
         <Title text="Settings" />
       </header>
 
-      <Card title="Style" className="list">
+      <Card title="Look" className="list">
         <Setting name="Style">
           <Choice label="Style" options={STYLES} value={style} onChange={setStyle} />
         </Setting>
@@ -91,35 +88,15 @@ export function Settings({ repo }: { repo: string }) {
 
       <Card title="Updates" order={2} className="list">
         <Setting name={version ? `Dotfiles ${version}` : "Dotfiles"} about={state.step === "failed" ? state.problem : updateText(state)}>
-          {state.step === "available" || state.step === "installing" ? (
-            <Button strong working={state.step === "installing"} onClick={() => void install()}>
-              Update and restart
-            </Button>
-          ) : (
-            <Button working={state.step === "checking"} onClick={() => void check()}>
-              Check now
-            </Button>
-          )}
+          <Button strong={state.step === "available" || state.step === "stuck"} working={state.step === "checking" || state.step === "installing"} onClick={() => void check()}>
+            {state.step === "available" || state.step === "stuck" ? "Update" : "Check now"}
+          </Button>
         </Setting>
-        <Toggle name="Check when the app opens" on={checkOnStart} onChange={(on) => set({ checkOnStart: on })} />
+        <Toggle name="Look for new versions by itself" on={checkOnStart} onChange={(on) => set({ checkOnStart: on })} />
       </Card>
 
-      <Card title="Repo" order={3} className="list">
-        <Setting
-          name={
-            <button type="button" className="text-button" title="Show the folder" onClick={() => void reveal()}>
-              {repo}
-            </button>
-          }
-        >
-          <Button working={busy === "Looking for your dotfiles"} blocked={busy && `${busy}. One moment`} onClick={() => void scan()}>
-            Scan
-          </Button>
-          <Button working={busy === "Opening the repo"} blocked={busy && `${busy}. One moment`} onClick={() => void chooseRepo()}>
-            Change
-          </Button>
-        </Setting>
-        <Toggle name="Look again when I come back" on={checkOnFocus} onChange={(on) => set({ checkOnFocus: on })} />
+      <Card title="Links" order={3} className="list">
+        <Toggle name="Check again when I come back" on={checkOnFocus} onChange={(on) => set({ checkOnFocus: on })} />
       </Card>
     </div>
   );

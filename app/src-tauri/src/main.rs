@@ -11,7 +11,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::overview,
             commands::set_repo,
-            commands::scan_home,
+            commands::start,
+            commands::search,
+            commands::stop_search,
+            commands::undo,
+            commands::pull,
             commands::create_repo,
             commands::preview,
             commands::apply,

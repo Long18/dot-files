@@ -1,12 +1,25 @@
 import { create } from "zustand";
 import { getApi } from "./api";
-import type { Change, LinkRow, Overview, Packages, Scan } from "./types";
+import type { Change, LinkRow, Overview, Packages, Start } from "./types";
+
+/** The first run, or a new look later on. */
+export interface Setup extends Start {
+  repos: string[];
+  folders: number;
+  /** The folder it is in right now. */
+  now: string;
+  done: boolean;
+}
 
 interface State {
   overview: Overview | null;
   packages: Packages | null;
+  /** The links could not be read, so there is nothing to show but a way out. */
+  loadFailed: boolean;
+  /** The list could not be read. Kept apart from `error`, which goes away when it is dismissed. */
+  packagesFailed: boolean;
   /** Set while the app asks which repo to use. */
-  found: Scan | null;
+  setup: Setup | null;
   /** The changes waiting for a yes or no. */
   preview: Change[] | null;
   /** Packages being installed right now. */
@@ -20,14 +33,21 @@ interface State {
   output: string | null;
 
   load(): Promise<void>;
+  /** Looks again without getting in the way: no busy state, no message when it fails. */
+  refresh(): Promise<void>;
   chooseRepo(): Promise<void>;
   scan(): Promise<void>;
-  closeScan(): void;
+  stopScan(): void;
+  closeSetup(): void;
   useRepo(path: string): Promise<void>;
   createRepo(targets: string[]): Promise<void>;
   openPreview(ids: string[]): Promise<void>;
   closePreview(): void;
   applyPreview(): Promise<void>;
+  /** Puts the earlier file back where a link is now. */
+  undo(id: string): Promise<void>;
+  /** Gets the newest commits of the repo. */
+  pull(): Promise<void>;
   loadPackages(): Promise<void>;
   install(names: string[]): Promise<void>;
   /** Shows a linked file in the file manager, or the repo. */
@@ -40,6 +60,8 @@ interface State {
 
 export const needsWork = (link: LinkRow) => link.status !== null && link.status !== "ok";
 
+/** Which search the events on screen belong to. */
+let search = 0;
 let fading: ReturnType<typeof setTimeout> | undefined;
 
 export const useStore = create<State>()((set, get) => {
@@ -66,15 +88,18 @@ export const useStore = create<State>()((set, get) => {
   const overview = async () => (await getApi()).overview();
   /** Opens a repo that was just picked, and shows right away what it would change. */
   async function opened(): Promise<Partial<State>> {
+    get().stopScan();
     const next = await overview();
     const ids = next.links.filter(needsWork).map((l) => l.id);
-    return { overview: next, packages: null, found: null, preview: ids.length ? await (await getApi()).preview(ids) : null };
+    return { overview: next, packages: null, packagesFailed: false, setup: null, preview: ids.length ? await (await getApi()).preview(ids) : null };
   }
 
   return {
     overview: null,
     packages: null,
-    found: null,
+    loadFailed: false,
+    packagesFailed: false,
+    setup: null,
     preview: null,
     installing: [],
     note: null,
@@ -82,14 +107,47 @@ export const useStore = create<State>()((set, get) => {
     error: null,
     output: null,
 
-    load: () => run("Checking links", async () => ({ overview: await overview() })),
+    load: () =>
+      run("Checking links", async () => {
+        set({ loadFailed: true });
+        return { overview: await overview(), loadFailed: false };
+      }),
+    async refresh() {
+      if (get().busy) return;
+      try {
+        const next = await overview();
+        if (!get().busy) set({ overview: next });
+      } catch {
+        // The next check someone asks for shows the problem.
+      }
+    },
     chooseRepo: () =>
       run("Opening the repo", async () => {
         const chosen = await (await getApi()).chooseRepo();
         return chosen ? opened() : {};
       }),
-    scan: () => run("Looking for your dotfiles", async () => ({ found: await (await getApi()).scan() })),
-    closeScan: () => set({ found: null }),
+    async scan() {
+      const mine = ++search;
+      const change = (next: (setup: Setup) => Partial<Setup>) => {
+        const { setup } = get();
+        if (setup && mine === search) set({ setup: { ...setup, ...next(setup) } });
+      };
+      try {
+        const api = await getApi();
+        set({ setup: { ...(await api.start()), repos: [], folders: 0, now: "", done: false } });
+        await api.search((event) =>
+          change((s) => (event.kind === "found" ? { repos: [...s.repos, event.repo] } : { folders: event.folders, now: event.now })),
+        );
+      } catch (e) {
+        set({ error: e instanceof Error ? e.message : String(e) });
+      }
+      change(() => ({ done: true }));
+    },
+    stopScan: () => void getApi().then((api) => api.stopSearch()),
+    closeSetup() {
+      get().stopScan();
+      set({ setup: null });
+    },
     useRepo: (path) =>
       run("Opening the repo", async () => {
         await (await getApi()).useRepo(path);
@@ -97,7 +155,7 @@ export const useStore = create<State>()((set, get) => {
       }),
     createRepo: (targets) =>
       run("Creating the repo", async () => {
-        const path = get().found?.newRepo;
+        const path = get().setup?.newRepo;
         if (!path) return {};
         await (await getApi()).createRepo(path, targets);
         get().say(`Created ${path}`);
@@ -118,8 +176,23 @@ export const useStore = create<State>()((set, get) => {
           error: failed.length ? failed.map((c) => `${c.target}: ${c.problem}`).join("\n") : null,
         };
       }),
+    undo: (id) =>
+      run("Putting the file back", async () => {
+        await (await getApi()).undo(id);
+        get().say("Your file is back");
+        return { preview: null, overview: await overview() };
+      }),
+    pull: () =>
+      run("Getting the latest", async () => {
+        await (await getApi()).pull();
+        get().say("The repo is up to date");
+        return { overview: await overview(), packages: null };
+      }),
     loadPackages: () =>
-      run("Checking packages", async () => ({ packages: await (await getApi()).packages() })),
+      run("Checking packages", async () => {
+        set({ packagesFailed: true });
+        return { packages: await (await getApi()).packages(), packagesFailed: false };
+      }),
     install: (names) =>
       run(`Installing ${names.length === 1 ? names[0] : `${names.length} packages`}`, async () => {
         set({ installing: names });
