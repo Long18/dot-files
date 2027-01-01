@@ -151,7 +151,7 @@ fn known(manager: Manager, program: &Path, id: &str, machine: &Machine) -> bool 
 }
 
 /// Apps opened from the Dock or Start menu get a short PATH, so the usual folders are added.
-fn find_program(machine: &Machine, name: &str) -> Option<PathBuf> {
+pub(crate) fn find_program(machine: &Machine, name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut folders: Vec<PathBuf> = std::env::split_paths(&path).collect();
     folders.extend(

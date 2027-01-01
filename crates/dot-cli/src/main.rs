@@ -7,7 +7,7 @@ use dot_core::links::{self, Status};
 use dot_core::manifest::{Item, Manifest};
 use dot_core::packages::{self, Elevate};
 use dot_core::scan::Event;
-use dot_core::{Machine, find_repo, hooks, scan, seed, system, unity};
+use dot_core::{Machine, find_repo, hooks, report, scan, seed, system, unity};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -107,6 +107,9 @@ fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(code) => code,
         Err(error) => {
+            if let Ok(machine) = Machine::current() {
+                report::log(&machine, "error", &format!("dot: {error:#}"));
+            }
             eprintln!("dot: {error:#}");
             ExitCode::from(2)
         }
