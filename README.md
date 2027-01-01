@@ -15,17 +15,15 @@ It links the configs from this repo into your home folder, so editing a file her
 
 ## Screenshots
 
-| Links | Packages |
+| Links | Settings |
 | --- | --- |
-| ![Links in dark mode](docs/screenshots/links.png) | ![Packages in light mode](docs/screenshots/packages.png) |
+| ![Links, with what is waiting above what is applied](docs/screenshots/links.png) | ![Settings](docs/screenshots/settings.png) |
 
 | Space | TUI |
 | --- | --- |
 | ![The Space style](docs/screenshots/space.png) | ![The TUI style](docs/screenshots/tui.png) |
 
-| Settings | Light |
-| --- | --- |
-| ![Settings in the TUI style](docs/screenshots/settings.png) | ![Home in light mode](docs/screenshots/home-light.png) |
+![Home in light mode](docs/screenshots/home-light.png)
 
 Screenshots use sample data.
 
@@ -42,12 +40,12 @@ Screenshots use sample data.
 
 The app is not signed with an Apple or Microsoft certificate. On macOS, open it once, then allow it in System Settings > Privacy & Security. On Windows, choose More info > Run anyway.
 
-The first time it opens, the app looks through your home folder for a folder with `dotfiles.toml` in it.
+The first time it opens, the app looks through every local drive for a folder with `dotfiles.toml` in it. That takes about 20 seconds for a million folders, and you can pick one as soon as it shows up.
 
-- If it finds one, it asks whether it is yours, then shows what would change before you apply it.
-- If it finds none, it offers to make `~/dotfiles` from the configs you already have. Files that look like they hold a password or key start switched off.
+- If one is yours, choose **Use it**. You see what would change before you apply it.
+- If none is, it offers to make `~/dotfiles` from the configs you already have. Files that look like they hold a password or key start switched off.
 
-To use the configs in this repo, clone it first. Settings > Repo > Scan looks again later.
+It skips system folders, caches, network drives and plugged-in phones. To use the configs in this repo, clone it first. Links > Repo > Switch looks again later.
 
 ## Set up from the terminal
 
@@ -108,6 +106,7 @@ Two things stay out of the repo, in `~/.config/dotfiles/`:
 | `dot status` | Compares this computer with the repo |
 | `dot check` | The same, but exits with 1 when something differs |
 | `dot apply [--dry-run]` | Links and merges everything |
+| `dot undo <file>` | Puts back the file that was there before `dot apply` |
 | `dot packages [--install]` | Lists packages, or installs the missing ones |
 | `dot unity new <branch>` | Makes a Git worktree of a Unity project with `Library` already in it |
 | `dot unity list`, `recycle`, `remove` | Looks after those worktrees |
@@ -134,7 +133,9 @@ Those settings are merged, not linked. Claude Code writes to the same file, so y
 
 Three styles (Modern, Space, TUI), five colours, light and dark. Blur and opacity are settings, and opacity goes down to 0. Blur needs macOS or Windows.
 
-It checks for a new version when it opens and can install it. You can turn the check off.
+**Links** shows what is waiting and what is applied. Open an applied link to put your earlier file back. The repo is there too: what you changed on this computer, and a button that gets the newest commits.
+
+It looks for a new version when it opens and every four hours after that, and asks before it does anything. Say yes and it downloads, closes and opens again by itself. You can turn the check off.
 
 ## Release a version
 
@@ -150,7 +151,8 @@ If you fork this, make your own key with `npx tauri signer generate`, put the pu
 ## Limits
 
 - I use this on macOS. Windows and Linux are built and tested in CI, but I have not used the window there.
-- There is no undo button. To go back, delete the link and rename the `.old` file.
+- Undo works for links. For Claude Code settings, which are merged, the earlier file is next to it as `.old`.
+- **Get latest** never merges. If both sides changed, it says so and leaves the repo alone.
 - An old `.old` file is never overwritten. The next backup gets a number.
 
 ## Work on it
@@ -165,7 +167,7 @@ npm test
 npm run tauri:dev
 ```
 
-Add `?os=windows` or `?os=linux` to the browser address to see the other systems. Set `DOTFILES_HOME` to a temporary folder to try `dot` without touching your own files.
+Add `?os=windows` or `?os=linux` to the browser address to see the other systems, and `?setup=found` or `?setup=new` for the first run. Set `DOTFILES_HOME` to a temporary folder to try `dot` without touching your own files.
 
 ## License
 
