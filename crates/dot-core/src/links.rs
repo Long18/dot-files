@@ -132,6 +132,27 @@ pub fn apply(item: &Item, dry_run: bool) -> Result<Change> {
     })
 }
 
+/// The file that was here before the newest `apply`, when it can go back.
+pub fn previous(item: &Item) -> Option<PathBuf> {
+    if item.kind != Kind::Link || !matches!(status(item), Ok(Status::Ok)) {
+        return None;
+    }
+    backups(&item.target)
+        .take_while(|p| fs::symlink_metadata(p).is_ok())
+        .last()
+}
+
+/// Takes the link away and puts that file back. The repo keeps its own copy.
+pub fn undo(item: &Item) -> Result<PathBuf> {
+    let Some(backup) = previous(item) else {
+        bail!("{} has no earlier file to put back", item.target.display());
+    };
+    remove_link(&item.target)
+        .and_then(|()| fs::rename(&backup, &item.target))
+        .with_context(|| format!("could not put back {}", backup.display()))?;
+    Ok(backup)
+}
+
 /// The new link is made next to the target first, so a failure never touches the old file.
 fn link(item: &Item, status: Status, backup: Option<&Path>) -> Result<()> {
     let staged = with_suffix(&item.target, ".dot-new");
@@ -184,10 +205,18 @@ fn read_json(path: &Path) -> Result<Value> {
     Ok(value)
 }
 
+/// Backup names in the order they get used.
+fn backups(target: &Path) -> impl Iterator<Item = PathBuf> {
+    let target = target.to_path_buf();
+    (0..).map(move |n| match n {
+        0 => with_suffix(&target, ".old"),
+        n => with_suffix(&target, &format!(".old.{n}")),
+    })
+}
+
 /// `.zshrc.old`, or `.zshrc.old.1` and up when earlier backups exist.
 fn free_backup(target: &Path) -> PathBuf {
-    std::iter::once(with_suffix(target, ".old"))
-        .chain((1..).map(|n| with_suffix(target, &format!(".old.{n}"))))
+    backups(target)
         .find(|p| fs::symlink_metadata(p).is_err())
         .expect("there is always a free name")
 }

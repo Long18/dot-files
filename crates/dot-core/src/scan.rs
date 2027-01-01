@@ -1,23 +1,17 @@
 //! First run: finding a dotfiles repo on this computer, or making one from the configs already here.
 
 use crate::manifest::{self, target_for};
-use crate::{Machine, is_repo, seed, system};
+use crate::{Machine, Os, is_repo, seed, system};
 use anyhow::{Context, Result, bail};
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-#[derive(Debug)]
-pub struct Scan {
-    /// Folders with a `dotfiles.toml`, closest to home first.
-    pub repos: Vec<PathBuf>,
-    /// Known configs that exist here. A new repo can start from them.
-    pub configs: Vec<Config>,
-    /// Where a new repo would go. Nothing is there yet.
-    pub new_repo: PathBuf,
-}
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -109,67 +103,230 @@ const KNOWN: &[Known] = &[
     ),
 ];
 
-/// Deep enough for `~/Desktop/Projects/work/dotfiles`.
-const DEPTH: usize = 4;
-/// Big, private or generated. macOS also asks for permission before an app may read some of them.
+/// Generated, or never yours to edit. Skipped wherever they are.
 const SKIP: &[&str] = &[
-    "Applications",
-    "AppData",
-    "Downloads",
-    "Library",
-    "Movies",
-    "Music",
-    "Pictures",
-    "Videos",
+    "$RECYCLE.BIN",
+    ".Trash",
+    ".cache",
+    ".git",
+    ".npm",
+    "Caches",
+    "DerivedData",
+    "System Volume Information",
     "node_modules",
-    "target",
+];
+/// Folders macOS shows as one file. Opening some of them asks for permission.
+const BUNDLES: &[&str] = &[
+    "app",
+    "bundle",
+    "framework",
+    "musiclibrary",
+    "photoslibrary",
+    "tvlibrary",
+];
+/// Parts of the system itself.
+const SYSTEM: &[&str] = &[
+    "/System",
+    "/Library",
+    "/bin",
+    "/boot",
+    "/cores",
+    "/dev",
+    "/lib",
+    "/lib64",
+    "/private/var",
+    "/proc",
+    "/run",
+    "/sbin",
+    "/snap",
+    "/sys",
+    "/usr",
+    "/var",
 ];
 
-pub fn scan(machine: &Machine) -> Scan {
-    let new_repo = std::iter::once("dotfiles".to_string())
+pub fn configs(machine: &Machine) -> Vec<Config> {
+    present(machine).map(|(_, c)| c).collect()
+}
+
+/// Where a new repo would go. Nothing is there yet.
+pub fn new_repo(machine: &Machine) -> PathBuf {
+    std::iter::once("dotfiles".to_string())
         .chain((2..).map(|n| format!("dotfiles-{n}")))
         .map(|name| machine.home.join(name))
         .find(|p| fs::symlink_metadata(p).is_err())
-        .expect("there is always a free name");
-    Scan {
-        repos: find_repos(&machine.home),
-        configs: present(machine).map(|(_, c)| c).collect(),
-        new_repo,
-    }
+        .expect("there is always a free name")
 }
 
-fn find_repos(home: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut queue = VecDeque::from([(home.to_path_buf(), 0)]);
-    while let Some((folder, depth)) = queue.pop_front() {
-        if depth > 0 && is_repo(&folder) {
-            found.push(folder);
-            continue;
-        }
-        // Another project. A dotfiles repo is not inside one.
-        if depth == DEPTH || (depth > 0 && folder.join(".git").exists()) {
-            continue;
-        }
-        // Folders this user may not read are skipped.
-        let Ok(entries) = fs::read_dir(&folder) else {
-            continue;
-        };
-        let mut folders: Vec<PathBuf> = entries
-            .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-            .filter(|e| {
-                let name = e.file_name();
-                let name = name.to_string_lossy();
-                let hidden =
-                    name.starts_with('.') && !matches!(&*name, ".dotfiles" | ".config" | ".local");
-                !hidden && !SKIP.contains(&&*name)
-            })
-            .map(|e| e.path())
-            .collect();
-        folders.sort();
-        queue.extend(folders.into_iter().map(|f| (f, depth + 1)));
+/// Home first, then every other local drive. Network drives are left out: they are not this
+/// computer, and a slow one would hold everything up.
+pub fn roots(machine: &Machine) -> Vec<PathBuf> {
+    let mut roots = vec![machine.home.clone()];
+    if machine.os == Os::Windows {
+        roots.extend(
+            ('A'..='Z')
+                .map(|letter| PathBuf::from(format!("{letter}:\\")))
+                // A mapped network drive resolves to \\?\UNC\server\share.
+                .filter(|d| {
+                    fs::canonicalize(d).is_ok_and(|p| !p.to_string_lossy().contains("UNC"))
+                }),
+        );
+    } else {
+        roots.push(PathBuf::from("/"));
     }
-    found
+    roots
+}
+
+pub enum Event<'a> {
+    Found(&'a Path),
+    /// Sent a few times a second.
+    Looking {
+        folders: usize,
+        now: &'a Path,
+    },
+}
+
+struct Queue {
+    folders: VecDeque<PathBuf>,
+    /// Workers reading a folder right now. They may still add more.
+    busy: usize,
+    done: usize,
+    now: PathBuf,
+}
+
+/// Looks through `roots` for folders with a `dotfiles.toml`, closest to home first.
+pub fn search(
+    machine: &Machine,
+    roots: Vec<PathBuf>,
+    stop: &AtomicBool,
+    mut on: impl FnMut(Event),
+) -> Vec<PathBuf> {
+    let skip = not_local();
+    let home = &machine.home;
+    let queue = Mutex::new(Queue {
+        now: home.clone(),
+        folders: roots.into(),
+        busy: 0,
+        done: 0,
+    });
+    let more = Condvar::new();
+    let (found, finds) = mpsc::channel();
+    let mut repos = Vec::new();
+    std::thread::scope(|scope| {
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
+        for _ in 0..threads {
+            let (found, queue, more, skip) = (found.clone(), &queue, &more, &skip);
+            scope.spawn(move || {
+                let mut q = queue.lock().unwrap();
+                while !stop.load(Ordering::Relaxed) {
+                    let Some(folder) = q.folders.pop_front() else {
+                        if q.busy == 0 {
+                            break;
+                        }
+                        q = more.wait(q).unwrap();
+                        continue;
+                    };
+                    q.busy += 1;
+                    q.done += 1;
+                    q.now.clone_from(&folder);
+                    drop(q);
+                    let inside = look(&folder, home, skip);
+                    if inside.is_none() {
+                        let _ = found.send(folder);
+                    }
+                    q = queue.lock().unwrap();
+                    q.folders.extend(inside.unwrap_or_default());
+                    q.busy -= 1;
+                    more.notify_all();
+                }
+                more.notify_all();
+            });
+        }
+        drop(found);
+        loop {
+            match finds.recv_timeout(Duration::from_millis(120)) {
+                Ok(repo) => {
+                    on(Event::Found(&repo));
+                    repos.push(repo);
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    let (folders, now) = {
+                        let q = queue.lock().unwrap();
+                        (q.done, q.now.clone())
+                    };
+                    on(Event::Looking { folders, now: &now });
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    });
+    repos.sort_by_key(|p| (!p.starts_with(home), p.components().count(), p.clone()));
+    repos
+}
+
+/// The folders to look in next. `None` when this one is a dotfiles repo.
+fn look(folder: &Path, home: &Path, skip: &[PathBuf]) -> Option<Vec<PathBuf>> {
+    if is_repo(folder) {
+        return None;
+    }
+    // Folders this user may not read are skipped.
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Some(Vec::new());
+    };
+    let unity = folder.join("ProjectSettings").is_dir();
+    let inside = entries
+        .flatten()
+        // Links are not followed, so nothing is read twice and no loop is possible.
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| {
+            let name = e.file_name();
+            let name = name.to_str()?;
+            let path = e.path();
+            if SKIP.contains(&name)
+                || path == home
+                || skip.contains(&path)
+                || (unity && matches!(name, "Library" | "Temp"))
+                || (name == "target" && path.join("CACHEDIR.TAG").exists())
+                || (name == "Windows" && folder.parent().is_none())
+                || path
+                    .extension()
+                    .is_some_and(|x| BUNDLES.iter().any(|b| x.eq_ignore_ascii_case(b)))
+            {
+                return None;
+            }
+            // App data. Only iCloud Drive in it holds files people put there.
+            if name == "Library" && (folder == home || folder.parent() == Some(Path::new("/Users")))
+            {
+                let cloud = path.join("Mobile Documents");
+                return cloud.is_dir().then_some(cloud);
+            }
+            Some(path)
+        })
+        .collect();
+    Some(inside)
+}
+
+/// System folders, and places where a network drive is mounted.
+fn not_local() -> Vec<PathBuf> {
+    let mut skip: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).collect();
+    if cfg!(target_os = "macos") {
+        // `//me@server/share on /Volumes/share (smbfs, nodev)`. Disks are /dev/...
+        // A plugged-in iPhone is mounted too, and macOS calls that one local.
+        let text = system::output("/sbin/mount", &[]).unwrap_or_default();
+        skip.extend(text.lines().filter_map(|line| {
+            let (device, path) = line.rsplit_once(" (")?.0.split_once(" on ")?;
+            (!device.starts_with("/dev/")).then(|| PathBuf::from(path))
+        }));
+    } else if cfg!(target_os = "linux") {
+        // `server:/share /mnt/share nfs4 rw 0 0`. Real disks are /dev/...
+        let text = fs::read_to_string("/proc/mounts").unwrap_or_default();
+        skip.extend(text.lines().filter_map(|line| {
+            let mut parts = line.split(' ');
+            let (device, path) = (parts.next()?, parts.next()?);
+            (path != "/" && !device.starts_with("/dev/"))
+                .then(|| PathBuf::from(path.replace("\\040", " ")))
+        }));
+    }
+    skip
 }
 
 fn present(machine: &Machine) -> impl Iterator<Item = (&'static Known, Config)> {

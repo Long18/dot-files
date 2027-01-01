@@ -1,4 +1,4 @@
-use dot_core::links::{Status, apply, details, status};
+use dot_core::links::{Status, apply, details, previous, status, undo};
 use dot_core::manifest::{Item, Manifest};
 use dot_core::{Machine, Os};
 use std::fs;
@@ -147,4 +147,23 @@ fn merge_keeps_machine_settings_and_refuses_broken_json() {
     fs::write(&target, "{ not json").unwrap();
     assert!(apply(item, false).is_err());
     assert_eq!(read(&target), "{ not json");
+}
+
+#[test]
+fn undo_puts_the_newest_file_back() {
+    let s = setup();
+    let item = &s.items[0];
+    assert!(previous(item).is_none());
+    fs::write(&item.target, "first").unwrap();
+    apply(item, false).unwrap();
+    fs::remove_file(&item.target).unwrap();
+    fs::write(&item.target, "second").unwrap();
+    apply(item, false).unwrap();
+
+    undo(item).unwrap();
+    assert_eq!(read(&item.target), "second");
+    assert!(!item.target.is_symlink());
+    // A real file is there now, so there is nothing to undo until the next apply.
+    assert!(undo(item).is_err());
+    assert_eq!(read(&item.target), "second");
 }

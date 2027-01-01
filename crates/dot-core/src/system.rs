@@ -90,7 +90,7 @@ pub fn hidden(command: &mut Command) -> &mut Command {
     command
 }
 
-fn output(program: &str, args: &[&str]) -> Option<String> {
+pub(crate) fn output(program: &str, args: &[&str]) -> Option<String> {
     let out = hidden(Command::new(program).args(args)).output().ok()?;
     out.status
         .success()

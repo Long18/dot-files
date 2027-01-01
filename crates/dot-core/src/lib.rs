@@ -5,6 +5,7 @@ pub mod links;
 pub mod manifest;
 pub mod merge;
 pub mod packages;
+pub mod repo;
 pub mod scan;
 pub mod seed;
 pub mod system;

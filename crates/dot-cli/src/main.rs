@@ -5,10 +5,12 @@ use clap::{Parser, Subcommand};
 use dot_core::links::{self, Status};
 use dot_core::manifest::Manifest;
 use dot_core::packages::{self, Elevate};
+use dot_core::scan::Event;
 use dot_core::{Machine, find_repo, hooks, scan, seed, system, unity};
 use std::io::{IsTerminal, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 
 #[derive(Parser)]
 #[command(
@@ -39,6 +41,11 @@ enum Cmd {
         /// Show what would change, and change nothing
         #[arg(long)]
         dry_run: bool,
+    },
+    /// Put back the file that was there before apply
+    Undo {
+        /// Such as ~/.zshrc
+        path: PathBuf,
     },
     /// List the packages, or install the missing ones
     Packages {
@@ -109,6 +116,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Status => show(cli.repo).map(|_| ExitCode::SUCCESS),
         Cmd::Check => show(cli.repo).map(|matches| ExitCode::from(u8::from(!matches))),
         Cmd::Apply { dry_run } => apply(cli.repo, dry_run),
+        Cmd::Undo { path } => undo(cli.repo, &std::path::absolute(path)?),
         Cmd::Packages { install } => list_packages(cli.repo, install),
         Cmd::Unity { command } => run_unity(command, &here),
         Cmd::Seed { path } => {
@@ -140,22 +148,21 @@ fn setup() -> Result<ExitCode> {
         bail!("setup asks questions, so it needs a terminal");
     }
     let machine = Machine::current()?;
-    println!("Looking for your dotfiles");
-    let found = scan::scan(&machine);
-    for repo in found.repos {
+    for repo in search(&machine) {
         if ask(&format!("Found {}. Is this yours?", repo.display()))? {
             return preview_and_apply(repo);
         }
     }
     println!("No dotfiles to use.");
-    let (keep, secret): (Vec<_>, Vec<_>) = found.configs.into_iter().partition(|c| !c.secret);
+    let (keep, secret): (Vec<_>, Vec<_>) =
+        scan::configs(&machine).into_iter().partition(|c| !c.secret);
     for config in &keep {
         println!("{:<9} {}", "copy", config.target);
     }
     for config in &secret {
         println!("{:<9} {}  looks like it holds a key", "skip", config.target);
     }
-    let path = found.new_repo;
+    let path = scan::new_repo(&machine);
     if !ask(&format!("Create {} from these?", path.display()))? {
         return Ok(ExitCode::SUCCESS);
     }
@@ -163,6 +170,19 @@ fn setup() -> Result<ExitCode> {
     scan::create(&machine, &path, &targets)?;
     println!("{:<9} {}", "created", path.display());
     preview_and_apply(path)
+}
+
+/// Every local drive. It takes under a minute, and a repo can be anywhere.
+fn search(machine: &Machine) -> Vec<PathBuf> {
+    let roots = scan::roots(machine);
+    let found = scan::search(machine, roots, &AtomicBool::new(false), |event| {
+        if let Event::Looking { folders, .. } = event {
+            print!("\rLooked in {folders} folders");
+            let _ = std::io::stdout().flush();
+        }
+    });
+    println!();
+    found
 }
 
 fn preview_and_apply(repo: PathBuf) -> Result<ExitCode> {
@@ -250,6 +270,23 @@ fn apply(repo: Option<PathBuf>, dry_run: bool) -> Result<ExitCode> {
         machine.save_repo(&repo)?;
     }
     Ok(ExitCode::from(u8::from(failed)))
+}
+
+fn undo(repo: Option<PathBuf>, path: &Path) -> Result<ExitCode> {
+    let (repo, manifest, machine) = open(repo)?;
+    // The folder may be reached through a link. The file itself is one, so only its folder is resolved.
+    let real = |p: &Path| {
+        let folder = p.parent().and_then(|f| f.canonicalize().ok());
+        folder.zip(p.file_name()).map(|(f, name)| f.join(name))
+    };
+    let item = manifest
+        .items(&repo, &machine)?
+        .into_iter()
+        .find(|i| i.target == path || real(path).is_some_and(|p| real(&i.target) == Some(p)))
+        .with_context(|| format!("{} is not in dotfiles.toml", path.display()))?;
+    links::undo(&item)?;
+    println!("{:<9} {}", "restored", path.display());
+    Ok(ExitCode::SUCCESS)
 }
 
 fn list_packages(repo: Option<PathBuf>, install: bool) -> Result<ExitCode> {
