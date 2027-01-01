@@ -58,54 +58,6 @@ pub fn status(item: &Item) -> Result<Status> {
     }
 }
 
-/// What is worth reading before `apply`: lines only your file has, or settings the repo adds.
-pub fn details(item: &Item) -> Vec<String> {
-    match (item.kind, status(item)) {
-        (Kind::Link, Ok(Status::Conflict)) => {
-            let read = |p: &Path| fs::read_to_string(p).unwrap_or_default();
-            let (yours, repo) = (read(&item.target), read(&item.source));
-            let known: Vec<&str> = repo.lines().map(str::trim).collect();
-            yours
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty() && !l.starts_with(['#', '"']) && !known.contains(l))
-                .map(str::to_string)
-                .collect()
-        }
-        (Kind::Merge, Ok(Status::Drift)) => {
-            let mut added = Vec::new();
-            if let Ok((current, next)) = merged(item) {
-                added_paths(&current, &next, "", &mut added);
-            }
-            added
-        }
-        _ => Vec::new(),
-    }
-}
-
-fn added_paths(current: &Value, next: &Value, path: &str, out: &mut Vec<String>) {
-    match (current, next) {
-        (Value::Object(current), Value::Object(next)) => {
-            for (key, value) in next {
-                let path = if path.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{path}.{key}")
-                };
-                match current.get(key) {
-                    Some(old) => added_paths(old, value, &path, out),
-                    None => out.push(path),
-                }
-            }
-        }
-        (Value::Array(current), Value::Array(next)) if next.len() > current.len() => {
-            out.push(format!("{path}: {} more", next.len() - current.len()));
-        }
-        (current, next) if current != next => out.push(format!("{path}: {next}")),
-        _ => {}
-    }
-}
-
 /// Safe to run again and again: an item that already matches is left alone.
 pub fn apply(item: &Item, dry_run: bool) -> Result<Change> {
     let status = status(item)?;
@@ -179,18 +131,30 @@ fn merged(item: &Item) -> Result<(Value, Value)> {
     Ok((current, next))
 }
 
-fn write_merged(item: &Item, backup: Option<&Path>) -> Result<()> {
-    let next = if item.target.exists() {
-        merged(item)?.1
+/// The file as it is, when there is one, and as `apply` would write it.
+pub(crate) fn merged_text(item: &Item) -> Result<(Option<String>, String)> {
+    let (now, next) = if item.target.exists() {
+        let (current, next) = merged(item)?;
+        let now = fs::read_to_string(&item.target)?;
+        // Already has every setting, so it is left alone, whatever its layout.
+        if current == next {
+            return Ok((Some(now.clone()), now));
+        }
+        (Some(now), next)
     } else {
-        read_json(&item.source)?
+        (None, read_json(&item.source)?)
     };
+    Ok((now, serde_json::to_string_pretty(&next)? + "\n"))
+}
+
+fn write_merged(item: &Item, backup: Option<&Path>) -> Result<()> {
+    let (_, next) = merged_text(item)?;
     if let Some(backup) = backup {
         fs::copy(&item.target, backup)
             .with_context(|| format!("could not back up {}", item.target.display()))?;
     }
     // Written in place, so a file that is itself a link stays one. The backup covers a bad write.
-    fs::write(&item.target, serde_json::to_string_pretty(&next)? + "\n")
+    fs::write(&item.target, next)
         .with_context(|| format!("could not write {}", item.target.display()))
 }
 

@@ -377,7 +377,7 @@ fn has_secret(path: &Path) -> bool {
 }
 
 /// `export API_KEY="abc12345"`, but not `API_KEY=$OTHER` or a comment.
-fn looks_secret(line: &str) -> bool {
+pub(crate) fn looks_secret(line: &str) -> bool {
     let line = line.trim();
     if line.starts_with(['#', '"']) || line.starts_with("--") {
         return false;

@@ -18,6 +18,7 @@ clap = { version = "4", features = ["derive"] }
 dot-core = { path = "crates/dot-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+similar = { version = "3", default-features = false }
 tempfile = "3"
 toml = "1"
 

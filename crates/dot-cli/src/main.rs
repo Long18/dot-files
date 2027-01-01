@@ -2,8 +2,9 @@
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
+use dot_core::diff::{self, Block, Line};
 use dot_core::links::{self, Status};
-use dot_core::manifest::Manifest;
+use dot_core::manifest::{Item, Manifest};
 use dot_core::packages::{self, Elevate};
 use dot_core::scan::Event;
 use dot_core::{Machine, find_repo, hooks, scan, seed, system, unity};
@@ -41,6 +42,11 @@ enum Cmd {
         /// Show what would change, and change nothing
         #[arg(long)]
         dry_run: bool,
+    },
+    /// Show what apply would change inside the files
+    Diff {
+        /// Only this one, such as ~/.zshrc
+        path: Option<PathBuf>,
     },
     /// Put back the file that was there before apply
     Undo {
@@ -116,7 +122,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Status => show(cli.repo).map(|_| ExitCode::SUCCESS),
         Cmd::Check => show(cli.repo).map(|matches| ExitCode::from(u8::from(!matches))),
         Cmd::Apply { dry_run } => apply(cli.repo, dry_run),
-        Cmd::Undo { path } => undo(cli.repo, &std::path::absolute(path)?),
+        Cmd::Diff { path } => show_diff(cli.repo, path),
+        Cmd::Undo { path } => undo(cli.repo, &path),
         Cmd::Packages { install } => list_packages(cli.repo, install),
         Cmd::Unity { command } => run_unity(command, &here),
         Cmd::Seed { path } => {
@@ -272,20 +279,107 @@ fn apply(repo: Option<PathBuf>, dry_run: bool) -> Result<ExitCode> {
     Ok(ExitCode::from(u8::from(failed)))
 }
 
-fn undo(repo: Option<PathBuf>, path: &Path) -> Result<ExitCode> {
-    let (repo, manifest, machine) = open(repo)?;
+/// The item whose target is `path`.
+fn find(items: Vec<Item>, path: &Path) -> Result<Item> {
     // The folder may be reached through a link. The file itself is one, so only its folder is resolved.
     let real = |p: &Path| {
         let folder = p.parent().and_then(|f| f.canonicalize().ok());
         folder.zip(p.file_name()).map(|(f, name)| f.join(name))
     };
-    let item = manifest
-        .items(&repo, &machine)?
+    let path = std::path::absolute(path)?;
+    let wanted = real(&path);
+    items
         .into_iter()
-        .find(|i| i.target == path || real(path).is_some_and(|p| real(&i.target) == Some(p)))
-        .with_context(|| format!("{} is not in dotfiles.toml", path.display()))?;
+        .find(|i| i.target == path || (wanted.is_some() && real(&i.target) == wanted))
+        .with_context(|| format!("{} is not in dotfiles.toml", path.display()))
+}
+
+fn show_diff(repo: Option<PathBuf>, path: Option<PathBuf>) -> Result<ExitCode> {
+    let (repo, manifest, machine) = open(repo)?;
+    let mut items = manifest.items(&repo, &machine)?;
+    if let Some(path) = path {
+        items = vec![find(items, &path)?];
+    }
+    let colour = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    for item in items {
+        for file in diff::diff(&item)? {
+            println!(
+                "{}",
+                painted(
+                    colour,
+                    "1",
+                    &format!(
+                        "{}  +{} -{}",
+                        diff::join(&item.target, &file.path).display(),
+                        file.added,
+                        file.removed
+                    )
+                )
+            );
+            if let Some(note) = file.note {
+                println!("  {note}");
+            }
+            print_blocks(&file.blocks, colour);
+            println!();
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+const AROUND: usize = 3;
+
+fn print_blocks(blocks: &[Block], colour: bool) {
+    let text = |line: &Line| {
+        line.parts
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect::<String>()
+    };
+    for (i, block) in blocks.iter().enumerate() {
+        match block {
+            Block::Same { lines } => {
+                // Only the lines next to a change are worth the space.
+                let head = if i == 0 { 0 } else { AROUND.min(lines.len()) };
+                let tail = if i + 1 == blocks.len() { 0 } else { AROUND };
+                let tail = lines.len().saturating_sub(tail).max(head);
+                lines[..head].iter().for_each(|l| println!("  {}", text(l)));
+                if tail > head {
+                    println!(
+                        "{}",
+                        painted(
+                            colour,
+                            "2",
+                            &format!("  ... {} lines the same", tail - head)
+                        )
+                    );
+                }
+                lines[tail..].iter().for_each(|l| println!("  {}", text(l)));
+            }
+            Block::Change { old, new, .. } => {
+                for line in old {
+                    println!("{}", painted(colour, "31", &format!("- {}", text(line))));
+                }
+                for line in new {
+                    println!("{}", painted(colour, "32", &format!("+ {}", text(line))));
+                }
+            }
+        }
+    }
+}
+
+fn painted(colour: bool, code: &str, text: &str) -> String {
+    if colour {
+        format!("\x1b[{code}m{text}\x1b[0m")
+    } else {
+        text.to_string()
+    }
+}
+
+fn undo(repo: Option<PathBuf>, path: &Path) -> Result<ExitCode> {
+    let (repo, manifest, machine) = open(repo)?;
+    let item = find(manifest.items(&repo, &machine)?, path)?;
     links::undo(&item)?;
-    println!("{:<9} {}", "restored", path.display());
+    println!("{:<9} {}", "restored", item.target.display());
     Ok(ExitCode::SUCCESS)
 }
 
